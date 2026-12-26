@@ -83,7 +83,7 @@ class Teldrive(private val suffix: String, sourceId: Long) :
     private val SharedPreferences.displayName
         get() = getString(PREF_CUSTOM_LABEL, suffix)?.trim().orEmpty().ifBlank { suffix }
 
-    override val name by lazy { "Teldrive (${preferences.displayName})" }
+    override val name by lazy { preferences.displayName }
     override val lang = "all"
     override val id = sourceId
 
