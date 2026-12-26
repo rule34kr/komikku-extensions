@@ -1,97 +1,99 @@
-name: Build Komikku Teldrive Extension
+name: Build Teldrive Extension
 
 on:
   push:
     branches: [main]
     paths:
       - "src/all/teldrive/**"
+      - "!src/all/teldrive/README.md"
       - ".github/workflows/build.yml"
-  workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: teldrive-release
+  group: teldrive-build
   cancel-in-progress: false
 
 jobs:
   build:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
-      - name: Configure source repository Git object format
-        run: git config --global init.defaultObjectFormat sha1
-
       - name: Checkout extension source
         uses: actions/checkout@v4
         with:
           ref: main
           path: project
 
-      - name: Checkout Komikku build environment
+      - name: Checkout Yuzono extension build environment
         uses: actions/checkout@v4
         with:
-          repository: komikku-app/komikku
-          ref: master
-          path: komikku
-          fetch-depth: 0
+          repository: yuzono/tachiyomi-extensions
+          ref: main
+          path: build
+          fetch-depth: 1
 
       - name: Set up Java
         uses: actions/setup-java@v5
         with:
-          java-version-file: komikku/.github/.java-version
           distribution: temurin
+          java-version: "25"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
 
-      - name: Overlay Teldrive source
+      - name: Overlay Teldrive module
         run: |
-          rm -rf komikku/src/all/teldrive
-          mkdir -p komikku/src/all
-          cp -a project/src/all/teldrive komikku/src/all/teldrive
-          test -f komikku/src/all/teldrive/build.gradle.kts
+          test -f project/src/all/teldrive/build.gradle.kts
+          rm -rf build/src/all/teldrive
+          mkdir -p build/src/all
+          cp -a project/src/all/teldrive build/src/all/teldrive
 
-      - name: Format and validate source
-        working-directory: komikku
-        run: |
-          ./gradlew --no-daemon spotlessApply
-          ./gradlew --no-daemon spotlessCheck
-
-      - name: Build Teldrive extension
-        working-directory: komikku
+      - name: Prepare signing key
         env:
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+        run: |
+          test -n "$SIGNING_KEY"
+          printf '%s' "$SIGNING_KEY" | base64 --decode > build/signingkey.jks
+          chmod 600 build/signingkey.jks
+
+      - name: Build and lint Teldrive
+        working-directory: build
+        env:
           ALIAS: ${{ secrets.ALIAS }}
           KEY_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -n "$SIGNING_KEY" ]; then
-            printf '%s' "$SIGNING_KEY" | base64 --decode > signingkey.jks
-            chmod 600 signingkey.jks
-          fi
-          ./gradlew --no-daemon :src:all:teldrive:assembleRelease
+          test -n "$ALIAS"
+          test -n "$KEY_STORE_PASSWORD"
+          test -n "$KEY_PASSWORD"
+          ./gradlew --no-daemon \
+            :src:all:teldrive:spotlessCheck \
+            :src:all:teldrive:lintRelease \
+            :src:all:teldrive:assembleRelease
 
-      - name: Collect APK
-        working-directory: komikku
+      - name: Collect release artifacts
+        working-directory: build
         run: |
           mkdir -p "$RUNNER_TEMP/teldrive-artifacts"
-          find src/all/teldrive/build/outputs/apk -name '*.apk' -exec cp {} "$RUNNER_TEMP/teldrive-artifacts/" \;
-          test -n "$(find "$RUNNER_TEMP/teldrive-artifacts" -name '*.apk' -print -quit)"
+          find src/all/teldrive/build/outputs/apk/release -type f -name '*.apk' \
+            -exec cp {} "$RUNNER_TEMP/teldrive-artifacts/" \;
+          find src/all/teldrive/build/outputs/jar/release -type f -name '*.jar' \
+            -exec cp {} "$RUNNER_TEMP/teldrive-artifacts/" \;
+          cp src/all/teldrive/build/keiyoushi-source-info.json "$RUNNER_TEMP/teldrive-artifacts/"
+          test -n "$(find "$RUNNER_TEMP/teldrive-artifacts" -type f -name '*.apk' -print -quit)"
 
-      - name: Upload APK artifact
+      - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: komikku-teldrive-release
-          path: ${{ runner.temp }}/teldrive-artifacts/*.apk
+          name: teldrive-release
+          path: ${{ runner.temp }}/teldrive-artifacts/*
           if-no-files-found: error
-          retention-days: 3
+          retention-days: 7
 
-      - name: Publish catalog
-        if: ${{ secrets.SIGNING_KEY != '' }}
-        env:
-          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
-          ALIAS: ${{ secrets.ALIAS }}
-          KEY_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
-        run: |
-          echo "Catalog publishing is intentionally delegated to the external release pipeline."
+      - name: Remove signing key
+        if: always()
+        run: rm -f build/signingkey.jks
