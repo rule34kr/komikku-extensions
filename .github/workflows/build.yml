@@ -21,14 +21,8 @@ jobs:
     outputs:
       signing_key_sha256: ${{ steps.signing.outputs.sha256 }}
     steps:
-      - name: Configure Git object format for SHA-256 source repository
-        run: git config --global init.defaultObjectFormat sha256
-
-      - name: Checkout extension source
-        uses: actions/checkout@v4
-        with:
-          ref: main
-          path: project
+      - name: Configure Git object format for Yuzono build repository
+        run: git config --global init.defaultObjectFormat sha1
 
       - name: Checkout Yuzono extension build environment
         uses: actions/checkout@v4
@@ -37,6 +31,15 @@ jobs:
           ref: main
           path: build
           fetch-depth: 1
+
+      - name: Configure Git object format for source repository
+        run: git config --global init.defaultObjectFormat sha256
+
+      - name: Checkout extension source
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: project
 
       - name: Set up Java
         uses: actions/setup-java@v5
