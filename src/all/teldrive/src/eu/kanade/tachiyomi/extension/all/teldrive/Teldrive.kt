@@ -83,7 +83,7 @@ class Teldrive(private val suffix: String, sourceId: Long) :
     private val SharedPreferences.displayName
         get() = getString(PREF_CUSTOM_LABEL, suffix)?.trim().orEmpty().ifBlank { suffix }
 
-    override val name by lazy { "Teldrive (${preferences.displayName})" }
+    override val name by lazy { preferences.displayName }
     override val lang = "all"
     override val id = sourceId
 
@@ -423,7 +423,7 @@ class Teldrive(private val suffix: String, sourceId: Long) :
         EditTextPreference(screen.context).apply {
             key = PREF_CUSTOM_LABEL
             title = "인스턴스 이름"
-            summary = "확장앱 이름에 표시할 이름입니다. 변경 후 앱을 재시작하세요. (${preferences.displayName})"
+            summary = "확장앱 이름 뒤에 표시할 인스턴스 이름입니다. 변경 후 앱을 재시작하세요. (${preferences.displayName})"
             dialogTitle = title
             setDefaultValue(suffix)
             setOnPreferenceChangeListener { _, value ->
