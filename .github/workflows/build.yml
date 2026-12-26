@@ -7,6 +7,7 @@ on:
       - "src/all/teldrive/**"
       - "!src/all/teldrive/README.md"
       - ".github/workflows/build.yml"
+      - ".github/patches/**"
 
 permissions:
   contents: read
@@ -29,7 +30,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: yuzono/tachiyomi-extensions
-          ref: main
+          ref: 77c66556480c68313f857ddad06c6093b2e7ba9f
           path: build
           fetch-depth: 1
 
@@ -52,6 +53,12 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: false
+
+      - name: Extend Yuzono build system with runtime source factories
+        working-directory: build
+        run: |
+          git apply --unidiff-zero --check ../project/.github/patches/keiyoushi-dynamic-source-factory.patch
+          git apply --unidiff-zero ../project/.github/patches/keiyoushi-dynamic-source-factory.patch
 
       - name: Overlay Teldrive module
         run: |

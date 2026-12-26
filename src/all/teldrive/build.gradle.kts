@@ -4,10 +4,10 @@ plugins {
     alias(kei.plugins.extension)
 }
 
-yuzono {
-    className = "TeldriveFactory"
+keiyoushi {
+    factoryClass = "eu.kanade.tachiyomi.extension.all.teldrive.TeldriveFactory"
     name = "Teldrive"
-    versionCode = 3
+    versionCode = 4
     contentWarning = ContentWarning.SAFE
 
     source {

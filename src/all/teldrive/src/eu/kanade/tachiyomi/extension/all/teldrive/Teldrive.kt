@@ -8,6 +8,7 @@ import androidx.preference.EditTextPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceScreen
 import eu.kanade.tachiyomi.source.ConfigurableSource
+import keiyoushi.annotation.Source
 import eu.kanade.tachiyomi.source.UnmeteredSource
 import eu.kanade.tachiyomi.source.model.FilterList
 import keiyoushi.source.KeiSource
@@ -50,11 +51,11 @@ import okio.BufferedSource
 import okio.buffer
 import java.io.EOFException
 import java.io.IOException
-import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.ZipException
 
-class Teldrive(private val suffix: String) :
+@Source
+class Teldrive(private val suffix: String, sourceId: Long) :
     KeiSource(),
     ConfigurableSource,
     UnmeteredSource {
@@ -85,12 +86,7 @@ class Teldrive(private val suffix: String) :
     override val name by lazy { "Teldrive (${preferences.displayName})" }
     override val lang = "all"
     override val versionId = 1
-    override val id by lazy {
-        if (suffix == "1") LEGACY_SOURCE_ID else {
-            val bytes = MessageDigest.getInstance("MD5").digest("teldrive ($suffix)/all/$versionId".toByteArray())
-            (0..7).map { bytes[it].toLong() and 0xff shl 8 * (7 - it) }.reduce(Long::or) and Long.MAX_VALUE
-        }
-    }
+    override val id = sourceId
 
     override val baseUrl: String
         get() = instanceSettings(1).apiUrl.toHttpUrlOrNull()?.toString() ?: DEFAULT_BASE_URL
@@ -593,7 +589,6 @@ class Teldrive(private val suffix: String) :
     }
 
     companion object {
-        private const val LEGACY_SOURCE_ID = 5819495366209846687L
         private const val PREF_API_KEY = "teldrive_api_key"
         private const val PREF_LEGACY_API_URL = "teldrive_api_url"
         private const val PREF_BASE_URL_KEY = "overrideBaseUrl"
@@ -603,7 +598,7 @@ class Teldrive(private val suffix: String) :
         private const val PREF_ROOT_NAME = "teldrive_root_folder_name"
         private const val PREF_ROOT_PICKER = "teldrive_root_folder_picker"
         internal const val EXTRA_SOURCES_COUNT_KEY = "extraSourcesCount"
-        internal const val EXTRA_SOURCES_COUNT_DEFAULT = "1"
+        internal const val EXTRA_SOURCES_COUNT_DEFAULT = "3"
         private const val DEFAULT_BASE_URL = "https://example.com/api"
         private const val DEFAULT_API_URL = "http://"
         private const val ROOT_FOLDER_NAME = "전체 폴더"
