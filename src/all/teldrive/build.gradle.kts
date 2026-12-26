@@ -6,15 +6,13 @@ plugins {
 
 keiyoushi {
     name = "Teldrive"
-    versionCode = 1
+    versionCode = 2
     contentWarning = ContentWarning.SAFE
 
     source {
         name = "Teldrive"
         lang = "all"
-        baseUrl {
-            custom("https://example.com/api")
-        }
+        baseUrl = "https://example.com/api"
     }
 }
 

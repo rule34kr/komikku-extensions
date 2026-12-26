@@ -19,6 +19,7 @@ class TeldriveShare(
     private val client: OkHttpClient,
     baseUrl: String,
     apiKey: String,
+    private val rootFolderId: String? = null,
 ) : Share {
     private val root = baseUrl.trim().trimEnd('/').toHttpUrl()
     private val headers = Headers.Builder()
@@ -29,7 +30,8 @@ class TeldriveShare(
     private val filesByPath = ConcurrentHashMap<String, RemoteFile>()
 
     override suspend fun list(path: String): List<RemoteFile> {
-        val parent = resolveFolder(path)
+        val parent = if (path.isBlank()) null else resolveFolder(path)
+        val parentId = parent?.id ?: if (path.isBlank()) rootFolderId else null
         val result = mutableListOf<RemoteFile>()
         var cursor: String? = null
         do {
@@ -42,7 +44,7 @@ class TeldriveShare(
                 .addQueryParameter("sort", "name")
                 .addQueryParameter("order", "asc")
                 .apply {
-                    parent?.id?.let { addQueryParameter("parentId", it) }
+                    parentId?.let { addQueryParameter("parentId", it) }
                     cursor?.let { addQueryParameter("cursor", it) }
                 }
                 .build()
@@ -82,6 +84,8 @@ class TeldriveShare(
             .build()
             .toString()
     }
+
+    suspend fun folder(path: String): RemoteFile? = resolveFolder(path)
 
     private suspend fun resolveFolder(path: String): RemoteFile? {
         if (path.isBlank()) return null

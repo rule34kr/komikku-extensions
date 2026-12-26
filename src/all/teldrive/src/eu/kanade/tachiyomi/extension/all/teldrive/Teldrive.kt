@@ -1,7 +1,11 @@
 package eu.kanade.tachiyomi.extension.all.teldrive
 
+import android.app.AlertDialog
 import android.text.InputType
+import android.widget.Toast
 import androidx.preference.EditTextPreference
+import androidx.preference.ListPreference
+import androidx.preference.Preference
 import androidx.preference.PreferenceScreen
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.UnmeteredSource
@@ -17,10 +21,15 @@ import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.long
 import keiyoushi.zip.Entry
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.JsonElement
@@ -29,6 +38,7 @@ import kotlinx.serialization.json.put
 import net.greypanther.natsort.CaseInsensitiveSimpleNaturalComparator
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -40,6 +50,7 @@ import okio.BufferedSource
 import okio.buffer
 import java.io.EOFException
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.ZipException
 
 @Source
@@ -47,22 +58,48 @@ abstract class Teldrive :
     KeiSource(),
     ConfigurableSource,
     UnmeteredSource {
-    private val preferences by getPreferencesLazy()
-
-    private val apiUrl get() = baseUrl.trim().trimEnd('/')
-    private val apiKey get() = preferences.getString(PREF_API_KEY, "")!!.trim()
-
-    private var current: ConfiguredShare? = null
-
-    private val share: Share
-        @Synchronized get() {
-            val settings = Settings(apiUrl, apiKey)
-            current?.takeIf { it.settings == settings }?.let { return it.share }
-            if (settings.apiUrl.isBlank()) throw Exception("확장앱 설정에서 Teldrive API 주소를 입력하세요.")
-            if (settings.apiKey.isBlank()) throw Exception("확장앱 설정에서 Teldrive API 키를 입력하세요.")
-            return TeldriveShare(client, settings.apiUrl, settings.apiKey)
-                .also { current = ConfiguredShare(settings, it) }
+    private val preferences by getPreferencesLazy {
+        if (!contains(urlKey(1))) {
+            val legacyUrl = getString(PREF_LEGACY_API_URL, null)
+                ?: getString(PREF_BASE_URL_KEY, null)?.takeIf { it.trimEnd('/') != DEFAULT_BASE_URL }
+            if (!legacyUrl.isNullOrBlank()) edit().putString(urlKey(1), legacyUrl).apply()
         }
+    }
+    private val settingsScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val currentShares = ConcurrentHashMap<Int, ConfiguredShare>()
+
+    private fun instanceCount() = (preferences.getString(PREF_INSTANCE_COUNT, "1")?.toIntOrNull() ?: 1).coerceIn(1, MAX_INSTANCES)
+
+    private fun instanceSettings(index: Int): InstanceSettings {
+        val url = preferences.getString(urlKey(index), null) ?: DEFAULT_API_URL
+        val key = preferences.getString(keyKey(index), null)
+            ?: if (index == 1) preferences.getString(PREF_API_KEY, "")!! else ""
+        return InstanceSettings(
+            index,
+            preferences.getString(nameKey(index), null)?.trim().orEmpty().ifBlank { "인스턴스 $index" },
+            url.trim().trimEnd('/'),
+            key.trim(),
+            preferences.getString(rootIdKey(index), null),
+            preferences.getString(rootNameKey(index), ROOT_FOLDER_NAME) ?: ROOT_FOLDER_NAME,
+        )
+    }
+
+    private fun configuredInstances(): List<InstanceSettings> {
+        val configured = (1..instanceCount()).map(::instanceSettings).filter {
+            it.apiUrl.toHttpUrlOrNull() != null && it.apiKey.isNotBlank()
+        }
+        if (configured.isEmpty()) throw Exception("Teldrive 설정에서 API URL과 API Key를 입력하세요.")
+        return configured
+    }
+
+    private fun share(index: Int): Share {
+        val settings = instanceSettings(index)
+        if (settings.apiUrl.toHttpUrlOrNull() == null) throw Exception("${settings.name}: API URL을 입력하세요.")
+        if (settings.apiKey.isBlank()) throw Exception("${settings.name}: API Key를 입력하세요.")
+        currentShares[index]?.takeIf { it.settings == settings }?.let { return it.share }
+        return TeldriveShare(client, settings.apiUrl, settings.apiKey, settings.rootFolderId)
+            .also { currentShares[index] = ConfiguredShare(settings, it) }
+    }
 
     private val host get() = "s$id$HOST_SUFFIX"
 
@@ -70,19 +107,26 @@ abstract class Teldrive :
 
     override suspend fun getPopularMangaList(page: Int) = getSearchMangaList(page, "", FilterList())
 
-    override suspend fun getLatestMangaList(page: Int): MangasPage =
-        MangasPage(seriesFolders().sortedByDescending { it.lastModified }.map { it.toSManga() }, false)
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
+        val folders = configuredInstances().flatMap { instance ->
+            seriesFolders(instance.index).map { instance.index to it }
+        }.sortedByDescending { it.second.lastModified }
+            .map { (instance, file) -> file.toSManga(instance) }
+        return MangasPage(folders, false)
+    }
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         val sort = filters.firstInstanceOrNull<SortFilter>()
-        val folders = seriesFolders()
-            .filter { it.name.contains(query, ignoreCase = true) }
-            .let { files ->
-                if (sort?.byDate == true) files.sortedBy { it.lastModified }
-                else files.sortedWith(compareBy(NATURAL_ORDER) { it.name })
-            }
-            .let { if (sort?.ascending == false) it.reversed() else it }
-        return MangasPage(folders.map { it.toSManga() }, false)
+        val folders = configuredInstances().flatMap { instance ->
+            seriesFolders(instance.index)
+                .filter { it.name.contains(query, ignoreCase = true) }
+                .map { instance.index to it }
+        }.let { files ->
+            if (sort?.byDate == true) files.sortedBy { it.second.lastModified }
+            else files.sortedWith(compareBy(NATURAL_ORDER) { it.second.name })
+        }.let { if (sort?.ascending == false) it.reversed() else it }
+            .map { (instance, file) -> file.toSManga(instance) }
+        return MangasPage(folders, false)
     }
 
     override suspend fun getMangaUpdate(
@@ -91,47 +135,67 @@ abstract class Teldrive :
         fetchDetails: Boolean,
         fetchChapters: Boolean,
     ): SMangaUpdate {
-        val files = share.list(manga.url)
+        val scoped = decodePath(manga.url, manga.memo[MEMO_INSTANCE]?.long?.toInt())
+        val source = share(scoped.instance)
+        val files = source.list(scoped.path)
         val chapterFiles = files.filter { it.isChapter }
         return SMangaUpdate(
-            manga = { if (fetchDetails) mangaDetails(manga, files, chapterFiles) else manga },
-            chapters = { if (fetchChapters) chapterList(manga, chapterFiles, chapters) else chapters },
+            manga = { if (fetchDetails) mangaDetails(manga, scoped.instance, scoped.path, source, files, chapterFiles) else manga },
+            chapters = { if (fetchChapters) chapterList(scoped.instance, scoped.path, source, chapterFiles, chapters) else chapters },
         )
     }
 
-    private suspend fun mangaDetails(manga: SManga, files: List<RemoteFile>, chapterFiles: List<RemoteFile>): SManga {
-        manga.thumbnailUrl = coverUrl(manga.url)
+    private suspend fun mangaDetails(
+        manga: SManga,
+        instance: Int,
+        path: String,
+        source: Share,
+        files: List<RemoteFile>,
+        chapterFiles: List<RemoteFile>,
+    ): SManga {
+        manga.memo = buildJsonObject { put(MEMO_INSTANCE, instance) }
+        manga.thumbnailUrl = coverUrl(instance, path)
         if (files.any { !it.isDirectory && it.name == ComicInfo.FILE_NAME }) {
-            ComicInfo.parse(share.read("${manga.url}/${ComicInfo.FILE_NAME}")).applyTo(manga)
+            ComicInfo.parse(source.read("$path/${ComicInfo.FILE_NAME}")).applyTo(manga)
+            manga.title = displayTitle(instance, manga.title)
             return manga
         }
         val first = chapterFiles.filter { !it.isEmptyFile && (it.format == Format.ZIP || it.format == Format.EPUB) }
             .minWithOrNull(compareBy(NATURAL_ORDER) { it.name })
             ?: return manga
-        val path = "${manga.url}/${first.name}"
+        val chapterPath = "$path/${first.name}"
         if (first.format == Format.EPUB) {
-            damagedAsNull { Epub.open(share, path) }?.applyTo(manga)
+            damagedAsNull { Epub.open(source, chapterPath) }?.applyTo(manga)
         } else {
-            chapterComicInfo(path, first)?.applyTo(manga)
+            chapterComicInfo(chapterPath, first, source)?.applyTo(manga)
         }
+        manga.title = displayTitle(instance, manga.title)
         return manga
     }
 
-    private suspend fun chapterList(manga: SManga, chapterFiles: List<RemoteFile>, known: List<SChapter>): List<SChapter> {
+    private suspend fun chapterList(
+        instance: Int,
+        mangaPath: String,
+        source: Share,
+        chapterFiles: List<RemoteFile>,
+        known: List<SChapter>,
+    ): List<SChapter> {
         val knownByUrl = known.associateBy { it.url }
         val permits = Semaphore(METADATA_READS)
         return coroutineScope {
             chapterFiles.sortedWith(compareByDescending(NATURAL_ORDER) { it.name }).map { file ->
                 async {
-                    val path = "${manga.url}/${file.name}"
-                    val previous = knownByUrl[path]
+                    val path = "$mangaPath/${file.name}"
+                    val scopedPath = encodePath(instance, path)
+                    val previous = knownByUrl[scopedPath]
                     SChapter.create().apply {
-                        url = path
+                        url = scopedPath
                         name = if (file.isDirectory) file.name else file.name.substringBeforeLast('.')
                         dateUpload = file.lastModified
                         memo = buildJsonObject {
                             put(MEMO_SIZE, file.size)
                             put(MEMO_MODIFIED, file.lastModified)
+                            put(MEMO_INSTANCE, instance)
                         }
                         if (previous != null &&
                             previous.memo[MEMO_SIZE]?.long == file.size &&
@@ -142,7 +206,7 @@ abstract class Teldrive :
                             scanlators = previous.scanlators
                             dateUpload = previous.dateUpload
                         } else {
-                            permits.withPermit { readMetadata(path, file, this) }
+                            permits.withPermit { readMetadata(path, file, source, this) }
                         }
                     }
                 }
@@ -150,22 +214,22 @@ abstract class Teldrive :
         }
     }
 
-    private suspend fun readMetadata(path: String, file: RemoteFile, chapter: SChapter) {
+    private suspend fun readMetadata(path: String, file: RemoteFile, source: Share, chapter: SChapter) {
         if (file.isEmptyFile) return
         when (file.format) {
-            Format.EPUB -> damagedAsNull { Epub.open(share, path) }?.applyTo(chapter)
-            Format.ZIP, Format.FOLDER -> chapterComicInfo(path, file)?.applyTo(chapter)
+            Format.EPUB -> damagedAsNull { Epub.open(source, path) }?.applyTo(chapter)
+            Format.ZIP, Format.FOLDER -> chapterComicInfo(path, file, source)?.applyTo(chapter)
             Format.UNSUPPORTED, null -> Unit
         }
     }
 
-    private suspend fun chapterComicInfo(path: String, file: RemoteFile): ComicInfo? = if (file.isDirectory) {
-        share.list(path).firstOrNull { !it.isDirectory && it.name == ComicInfo.FILE_NAME }
-            ?.let { ComicInfo.parse(share.read("$path/${it.name}")) }
+    private suspend fun chapterComicInfo(path: String, file: RemoteFile, source: Share): ComicInfo? = if (file.isDirectory) {
+        source.list(path).firstOrNull { !it.isDirectory && it.name == ComicInfo.FILE_NAME }
+            ?.let { ComicInfo.parse(source.read("$path/${it.name}")) }
     } else {
         damagedAsNull {
-            share.zipDirectory(path).entries.firstOrNull { it.name == ComicInfo.FILE_NAME }
-                ?.let { ComicInfo.parse(share.readZipEntry(path, it).buffer()) }
+            source.zipDirectory(path).entries.firstOrNull { it.name == ComicInfo.FILE_NAME }
+                ?.let { ComicInfo.parse(source.readZipEntry(path, it).buffer()) }
         }
     }
 
@@ -176,47 +240,81 @@ abstract class Teldrive :
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> {
-        val path = chapter.url
+        val scoped = decodePath(chapter.url, chapter.memo[MEMO_INSTANCE]?.long?.toInt())
+        val instance = scoped.instance
+        val source = share(instance)
+        val path = scoped.path
         return when (path.format ?: Format.FOLDER) {
-            Format.ZIP -> share.zipDirectory(path).entries
+            Format.ZIP -> source.zipDirectory(path).entries
                 .filter { it.name.isImage() && !it.name.isJunk() }
                 .sortedWith(compareBy(NATURAL_ORDER) { it.name })
-                .mapIndexed { index, entry -> Page(index, imageUrl = entryUrl(path, entry)) }
+                .mapIndexed { index, entry -> Page(index, imageUrl = entryUrl(instance, path, entry)) }
 
-            Format.EPUB -> Epub.open(share, path)?.images().orEmpty()
-                .mapIndexed { index, entry -> Page(index, imageUrl = entryUrl(path, entry)) }
+            Format.EPUB -> Epub.open(source, path)?.images().orEmpty()
+                .mapIndexed { index, entry -> Page(index, imageUrl = entryUrl(instance, path, entry)) }
 
             Format.UNSUPPORTED -> throw Exception("Only CBZ/ZIP, EPUB and folders of images can be read; convert ${path.substringAfterLast('.')} archives to CBZ")
 
-            Format.FOLDER -> share.list(path)
+            Format.FOLDER -> source.list(path)
                 .filter { !it.isDirectory && it.name.isImage() && !it.name.isHidden() }
                 .sortedWith(compareBy(NATURAL_ORDER) { it.name })
-                .mapIndexed { index, file -> Page(index, imageUrl = fileUrl("$path/${file.name}")) }
+                .mapIndexed { index, file -> Page(index, imageUrl = fileUrl(instance, "$path/${file.name}")) }
         }
     }
 
-    override fun getMangaUrl(manga: SManga): String = share.url(manga.url)
+    override fun getMangaUrl(manga: SManga): String {
+        val scoped = decodePath(manga.url, manga.memo[MEMO_INSTANCE]?.long?.toInt())
+        return share(scoped.instance).url(scoped.path)
+    }
 
-    override fun getChapterUrl(chapter: SChapter): String = share.url(chapter.url)
+    override fun getChapterUrl(chapter: SChapter): String {
+        val scoped = decodePath(chapter.url, chapter.memo[MEMO_INSTANCE]?.long?.toInt())
+        return share(scoped.instance).url(scoped.path)
+    }
 
     override fun getFilterList(data: JsonElement?) = FilterList(SortFilter())
 
-    private suspend fun seriesFolders(): List<RemoteFile> =
-        share.list("").filter { it.isDirectory && !it.name.isHidden() }
+    private suspend fun seriesFolders(instance: Int): List<RemoteFile> =
+        share(instance).list("").filter { it.isDirectory && !it.name.isHidden() }
 
-    private fun RemoteFile.toSManga() = SManga.create().apply {
-        url = name
-        title = name
-        thumbnailUrl = coverUrl(name)
+    private fun RemoteFile.toSManga(instance: Int) = SManga.create().apply {
+        url = encodePath(instance, name)
+        title = displayTitle(instance, name)
+        thumbnailUrl = coverUrl(instance, name)
+        memo = buildJsonObject { put(MEMO_INSTANCE, instance) }
     }
 
-    private fun localUrl(kind: String) = HttpUrl.Builder().scheme("https").host(host).addPathSegment(kind)
+    private fun displayTitle(instance: Int, title: String): String {
+        if (instanceCount() == 1) return title
+        val prefix = instanceSettings(instance).name + " · "
+        return if (title.startsWith(prefix)) title else prefix + title
+    }
 
-    private fun coverUrl(series: String) = localUrl(KIND_COVER).addQueryParameter("path", series).build().toString()
+    private fun encodePath(instance: Int, path: String) = if (instance == 1) path else "i$instance|$path"
 
-    private fun fileUrl(path: String) = localUrl(KIND_FILE).addQueryParameter("path", path).build().toString()
+    private fun decodePath(value: String, fallbackInstance: Int? = null): ScopedPath {
+        val prefix = value.substringBefore('|')
+        val index = if (value.contains('|') && prefix.startsWith('i')) prefix.drop(1).toIntOrNull() else null
+        return if (index != null && index in 2..MAX_INSTANCES) {
+            ScopedPath(index, value.substringAfter('|'))
+        } else {
+            ScopedPath(fallbackInstance ?: 1, value)
+        }
+    }
 
-    private fun entryUrl(path: String, entry: Entry) = localUrl(KIND_ENTRY)
+    private fun localUrl(kind: String, instance: Int) = HttpUrl.Builder()
+        .scheme("https")
+        .host(host)
+        .addPathSegment(kind)
+        .addQueryParameter("instance", instance.toString())
+
+    private fun coverUrl(instance: Int, series: String) =
+        localUrl(KIND_COVER, instance).addQueryParameter("path", series).build().toString()
+
+    private fun fileUrl(instance: Int, path: String) =
+        localUrl(KIND_FILE, instance).addQueryParameter("path", path).build().toString()
+
+    private fun entryUrl(instance: Int, path: String, entry: Entry) = localUrl(KIND_ENTRY, instance)
         .addQueryParameter("path", path)
         .addQueryParameter("name", entry.name)
         .addQueryParameter("method", entry.method.toString())
@@ -230,8 +328,9 @@ abstract class Teldrive :
         val url = request.url
         if (url.host != host) return chain.proceed(request)
 
+        val instance = url.queryParameter("instance")?.toIntOrNull() ?: 1
         val image = try {
-            runBlocking { open(url) }
+            runBlocking { open(url, instance) }
         } catch (e: IOException) {
             throw e
         } catch (e: Exception) {
@@ -243,10 +342,11 @@ abstract class Teldrive :
         return response.code(200).message("OK").body(source.asResponseBody(name.mimeType())).build()
     }
 
-    private suspend fun open(url: HttpUrl): Pair<String, BufferedSource>? {
+    private suspend fun open(url: HttpUrl, instance: Int): Pair<String, BufferedSource>? {
+        val source = share(instance)
         val path = url.queryParameter("path")!!
         return when (url.pathSegments.first()) {
-            KIND_FILE -> path.substringAfterLast('/') to share.read(path)
+            KIND_FILE -> path.substringAfterLast('/') to source.read(path)
             KIND_ENTRY -> {
                 val name = url.queryParameter("name")!!
                 val entry = Entry(
@@ -257,51 +357,170 @@ abstract class Teldrive :
                     localHeaderAllowance = url.queryParameter("allowance")!!.toInt(),
                 )
                 val content = try {
-                    share.readZipEntry(path, entry, verify = true)
+                    source.readZipEntry(path, entry, verify = true)
                 } catch (e: IOException) {
                     if (e !is ZipException && e !is EOFException) throw e
-                    val current = share.zipDirectory(path).entries.firstOrNull { it.name == name } ?: return null
-                    share.readZipEntry(path, current, verify = true)
+                    val current = source.zipDirectory(path).entries.firstOrNull { it.name == name } ?: return null
+                    source.readZipEntry(path, current, verify = true)
                 }
                 name to content.buffer()
             }
-            KIND_COVER -> cover(path)
+            KIND_COVER -> cover(instance, path)
             else -> null
         }
     }
 
-    private suspend fun cover(series: String): Pair<String, BufferedSource>? {
-        val files = share.list(series)
+    private suspend fun cover(instance: Int, series: String): Pair<String, BufferedSource>? {
+        val source = share(instance)
+        val files = source.list(series)
         files.firstOrNull {
             !it.isDirectory && it.name.substringBeforeLast('.').equals("cover", ignoreCase = true) && it.name.isImage()
-        }?.let { return it.name to share.read("$series/${it.name}") }
+        }?.let { return it.name to source.read("$series/${it.name}") }
         val first = files.filter { it.isChapter && it.format != Format.UNSUPPORTED && !it.isEmptyFile }
             .minWithOrNull(compareBy(NATURAL_ORDER) { it.name })
             ?: return null
         val chapter = "$series/${first.name}"
         if (first.format == Format.EPUB) {
-            val image = Epub.open(share, chapter)?.firstImage() ?: return null
-            return image.name to share.readZipEntry(chapter, image).buffer()
+            val image = Epub.open(source, chapter)?.firstImage() ?: return null
+            return image.name to source.readZipEntry(chapter, image).buffer()
         }
-        val page = getPageList(SChapter.create().apply { url = chapter }).firstOrNull() ?: return null
-        return open(page.imageUrl!!.toHttpUrl())
+        val chapterModel = SChapter.create().apply {
+            url = encodePath(instance, chapter)
+            memo = buildJsonObject { put(MEMO_INSTANCE, instance) }
+        }
+        val page = getPageList(chapterModel).firstOrNull() ?: return null
+        return open(page.imageUrl!!.toHttpUrl(), instance)
     }
 
     override fun setupPreferenceScreen(screen: PreferenceScreen) {
-        EditTextPreference(screen.context).apply {
-            key = PREF_API_KEY
-            title = "API key"
-            summary = if (apiKey.isEmpty()) "Teldrive API key (X-Api-Key)" else "Hidden"
-            dialogTitle = "Teldrive API key"
-            setOnBindEditTextListener {
-                it.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            }
+        ListPreference(screen.context).apply {
+            key = PREF_INSTANCE_COUNT
+            title = "인스턴스 개수"
+            entries = (1..MAX_INSTANCES).map { "$it개" }.toTypedArray()
+            entryValues = (1..MAX_INSTANCES).map(Int::toString).toTypedArray()
+            setDefaultValue("1")
+            value = instanceCount().toString()
+            summary = "등록할 Teldrive 서버 수"
+            setOnPreferenceChangeListener { _, _ -> true }
         }.also(screen::addPreference)
+
+        (1..instanceCount()).forEach { index ->
+            val current = instanceSettings(index)
+            EditTextPreference(screen.context).apply {
+                key = nameKey(index)
+                title = "인스턴스 $index 이름"
+                summary = current.name
+                dialogTitle = title
+                setDefaultValue(current.name)
+                setOnPreferenceChangeListener { _, value ->
+                    summary = (value as String).ifBlank { "인스턴스 $index" }
+                    true
+                }
+            }.also(screen::addPreference)
+
+            EditTextPreference(screen.context).apply {
+                key = urlKey(index)
+                title = "인스턴스 $index API URL"
+                summary = current.apiUrl.ifBlank { DEFAULT_API_URL }
+                dialogTitle = title
+                setDefaultValue(current.apiUrl.ifBlank { DEFAULT_API_URL })
+                setOnBindEditTextListener {
+                    it.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+                    it.hint = DEFAULT_API_URL
+                    it.setHorizontallyScrolling(true)
+                }
+                setOnPreferenceChangeListener { _, value ->
+                    val text = (value as String).trim()
+                    val valid = text == DEFAULT_API_URL || text.toHttpUrlOrNull() != null
+                    if (valid) summary = text
+                    valid
+                }
+            }.also(screen::addPreference)
+
+            EditTextPreference(screen.context).apply {
+                key = keyKey(index)
+                title = "인스턴스 $index API Key"
+                summary = if (current.apiKey.isEmpty()) "X-Api-Key" else "설정됨"
+                dialogTitle = title
+                setOnBindEditTextListener {
+                    it.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                }
+                setOnPreferenceChangeListener { _, value ->
+                    summary = if ((value as String).isBlank()) "X-Api-Key" else "설정됨"
+                    true
+                }
+            }.also(screen::addPreference)
+
+            Preference(screen.context).apply {
+                key = "teldrive_instance_${index}_root_picker"
+                title = "인스턴스 $index 루트 폴더"
+                summary = current.rootFolderName
+                setOnPreferenceClickListener {
+                    showFolderPicker(screen.context, index, "", this)
+                    true
+                }
+            }.also(screen::addPreference)
+        }
     }
 
-    private data class Settings(val apiUrl: String, val apiKey: String)
+    private fun showFolderPicker(context: android.content.Context, instance: Int, path: String, rootPreference: Preference) {
+        val settings = instanceSettings(instance)
+        if (settings.apiUrl.toHttpUrlOrNull() == null || settings.apiKey.isBlank()) {
+            Toast.makeText(context, "먼저 인스턴스의 API URL과 API Key를 입력하세요.", Toast.LENGTH_LONG).show()
+            return
+        }
+        settingsScope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    val browser = TeldriveShare(client, settings.apiUrl, settings.apiKey)
+                    browser.list(path).filter { it.isDirectory && !it.name.isHidden() } to browser.folder(path)
+                }
+            }
+            result.onSuccess { (folders, currentFolder) ->
+                val labels = buildList {
+                    if (path.isNotBlank()) add(".. (상위 폴더)")
+                    addAll(folders.map { "폴더 · " + it.name })
+                }.toTypedArray()
+                AlertDialog.Builder(context)
+                    .setTitle("루트 폴더 선택 · " + path.ifBlank { ROOT_FOLDER_NAME })
+                    .setItems(labels) { _, which ->
+                        val parentOffset = if (path.isBlank()) 0 else 1
+                        if (parentOffset == 1 && which == 0) {
+                            showFolderPicker(context, instance, path.substringBeforeLast('/', ""), rootPreference)
+                        } else {
+                            val folder = folders[which - parentOffset]
+                            val childPath = if (path.isBlank()) folder.name else "$path/" + folder.name
+                            showFolderPicker(context, instance, childPath, rootPreference)
+                        }
+                    }
+                    .setPositiveButton("현재 폴더 선택") { _, _ ->
+                        val editor = preferences.edit()
+                        if (currentFolder == null) editor.remove(rootIdKey(instance))
+                        else editor.putString(rootIdKey(instance), currentFolder.id)
+                        editor.putString(rootNameKey(instance), path.substringAfterLast('/').ifBlank { ROOT_FOLDER_NAME }).apply()
+                        rootPreference.summary = path.substringAfterLast('/').ifBlank { ROOT_FOLDER_NAME }
+                        Toast.makeText(context, "루트 폴더를 저장했습니다.", Toast.LENGTH_SHORT).show()
+                    }
+                    .setNegativeButton("취소", null)
+                    .show()
+            }.onFailure {
+                Toast.makeText(context, "폴더 목록을 불러오지 못했습니다: " + it.message, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
 
-    private class ConfiguredShare(val settings: Settings, val share: Share)
+    private data class ScopedPath(val instance: Int, val path: String)
+
+    private data class InstanceSettings(
+        val index: Int,
+        val name: String,
+        val apiUrl: String,
+        val apiKey: String,
+        val rootFolderId: String?,
+        val rootFolderName: String,
+    )
+
+    private class ConfiguredShare(val settings: InstanceSettings, val share: Share)
 
     private enum class Format { FOLDER, ZIP, EPUB, UNSUPPORTED }
 
@@ -332,12 +551,26 @@ abstract class Teldrive :
 
     companion object {
         private const val PREF_API_KEY = "teldrive_api_key"
+        private const val PREF_LEGACY_API_URL = "teldrive_api_url"
+        private const val PREF_BASE_URL_KEY = "overrideBaseUrl"
+        private const val DEFAULT_BASE_URL = "https://example.com/api"
+        private const val PREF_INSTANCE_COUNT = "teldrive_instance_count"
+        private const val DEFAULT_API_URL = "http://"
+        private const val ROOT_FOLDER_NAME = "전체 폴더"
+        private const val MAX_INSTANCES = 10
+
+        private fun nameKey(index: Int) = "teldrive_instance_${index}_name"
+        private fun urlKey(index: Int) = "teldrive_instance_${index}_url"
+        private fun keyKey(index: Int) = if (index == 1) PREF_API_KEY else "teldrive_instance_${index}_key"
+        private fun rootIdKey(index: Int) = "teldrive_instance_${index}_root_id"
+        private fun rootNameKey(index: Int) = "teldrive_instance_${index}_root_name"
 
         private const val HOST_SUFFIX = ".teldrive.invalid"
         private const val KIND_FILE = "file"
         private const val KIND_ENTRY = "entry"
         private const val KIND_COVER = "cover"
 
+        private const val MEMO_INSTANCE = "instance"
         private const val MEMO_SIZE = "size"
         private const val MEMO_MODIFIED = "modified"
 
