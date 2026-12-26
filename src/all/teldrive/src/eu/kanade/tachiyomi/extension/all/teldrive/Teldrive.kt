@@ -68,6 +68,9 @@ abstract class Teldrive :
     private val settingsScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val currentShares = ConcurrentHashMap<Int, ConfiguredShare>()
 
+    override val baseUrl: String
+        get() = instanceSettings(1).apiUrl.toHttpUrlOrNull()?.toString() ?: DEFAULT_BASE_URL
+
     private fun instanceCount() = (preferences.getString(PREF_INSTANCE_COUNT, "1")?.toIntOrNull() ?: 1).coerceIn(1, MAX_INSTANCES)
 
     private fun instanceSettings(index: Int): InstanceSettings {
@@ -396,7 +399,7 @@ abstract class Teldrive :
         ListPreference(screen.context).apply {
             key = PREF_INSTANCE_COUNT
             title = "인스턴스 개수"
-            entries = (1..MAX_INSTANCES).map { "$it개" }.toTypedArray()
+            entries = (1..MAX_INSTANCES).map { "${it}개" }.toTypedArray()
             entryValues = (1..MAX_INSTANCES).map(Int::toString).toTypedArray()
             setDefaultValue("1")
             value = instanceCount().toString()
