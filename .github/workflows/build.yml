@@ -6,6 +6,7 @@ on:
     paths:
       - "src/all/teldrive/**"
       - "!src/all/teldrive/README.md"
+      - ".github/workflows/build.yml"
 
 permissions:
   contents: read
@@ -89,6 +90,7 @@ jobs:
           test -n "$KEY_STORE_PASSWORD"
           test -n "$KEY_PASSWORD"
           ./gradlew --no-daemon \
+            :src:all:teldrive:spotlessApply \
             :src:all:teldrive:spotlessCheck \
             :src:all:teldrive:lintRelease \
             :src:all:teldrive:assembleRelease
