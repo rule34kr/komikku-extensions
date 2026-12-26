@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.text.InputType
 import android.widget.Toast
 import androidx.preference.EditTextPreference
+import androidx.preference.ListPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceScreen
 import eu.kanade.tachiyomi.source.ConfigurableSource
@@ -17,7 +18,6 @@ import keiyoushi.source.model.Page
 import keiyoushi.source.model.SChapter
 import keiyoushi.source.model.SManga
 import keiyoushi.source.model.SMangaUpdate
-import keiyoushi.utils.addListPreference
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.long
@@ -85,7 +85,6 @@ class Teldrive(private val suffix: String, sourceId: Long) :
 
     override val name by lazy { "Teldrive (${preferences.displayName})" }
     override val lang = "all"
-    override val versionId = 1
     override val id = sourceId
 
     override val baseUrl: String
@@ -410,15 +409,14 @@ class Teldrive(private val suffix: String, sourceId: Long) :
 
     override fun setupPreferenceScreen(screen: PreferenceScreen) {
         if (suffix == "1") {
-            screen.addListPreference(
-                key = EXTRA_SOURCES_COUNT_KEY,
-                default = EXTRA_SOURCES_COUNT_DEFAULT,
-                title = "인스턴스 개수",
-                summary = "생성할 Teldrive 확장앱 인스턴스 수입니다. 변경 후 앱을 재시작하세요.",
-                entries = (1..MAX_INSTANCES).map { "${it}개" },
-                entryValues = (1..MAX_INSTANCES).map(Int::toString),
-                restartRequired = true,
-            )
+            ListPreference(screen.context).apply {
+                key = EXTRA_SOURCES_COUNT_KEY
+                title = "인스턴스 개수"
+                summary = "생성할 Teldrive 확장앱 인스턴스 수입니다. 변경 후 앱을 재시작하세요."
+                entries = (1..MAX_INSTANCES).map { "${it}개" }.toTypedArray()
+                entryValues = (1..MAX_INSTANCES).map(Int::toString).toTypedArray()
+                setDefaultValue(EXTRA_SOURCES_COUNT_DEFAULT)
+            }.also(screen::addPreference)
         }
 
         val current = instanceSettings(1)
