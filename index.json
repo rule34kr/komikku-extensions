@@ -1,11 +1,33 @@
 {
   "name": "Teldrive",
   "badgeLabel": "TD",
-  "signingKey": "",
+  "signingKey": "c3906e9b49f199f34cdd70578c2aa1bc284e4d9fd5f9f16ffc12692e32128506",
   "contact": {
     "website": "https://github.com/rule34kr/komikku-extensions"
   },
   "extensionList": {
-    "extensions": []
+    "extensions": [
+      {
+        "name": "Teldrive",
+        "packageName": "eu.kanade.tachiyomi.extension.all.teldrive",
+        "resources": {
+          "apkUrl": "https://cdn.jsdelivr.net/gh/rule34kr/komikku-extensions@repo/apk/tachiyomi-all.teldrive-v1.6.1.apk",
+          "iconUrl": "https://cdn.jsdelivr.net/gh/rule34kr/komikku-extensions@main/src/all/teldrive/res/mipmap-xhdpi/ic_launcher.png",
+          "jarUrl": "https://raw.githubusercontent.com/rule34kr/komikku-extensions/repo/jar/tachiyomi-all.teldrive-v1.6.1.jar"
+        },
+        "extensionLib": "1.6",
+        "versionCode": "106001",
+        "versionName": "1.6.1",
+        "contentWarning": "CONTENT_WARNING_SAFE",
+        "sources": [
+          {
+            "id": "5819495366209846687",
+            "name": "Teldrive",
+            "language": "all",
+            "homeUrl": "https://example.com/api"
+          }
+        ]
+      }
+    ]
   }
 }
