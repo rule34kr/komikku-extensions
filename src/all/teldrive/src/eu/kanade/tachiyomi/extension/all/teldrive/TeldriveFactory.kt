@@ -1,16 +1,18 @@
-package keiyoushi.source
+package eu.kanade.tachiyomi.extension.all.teldrive
 
-import eu.kanade.tachiyomi.extension.all.teldrive.Teldrive
+import eu.kanade.tachiyomi.source.Source
+import eu.kanade.tachiyomi.source.SourceFactory
 
-class Generated : SourceFactory {
+@Suppress("unused")
+class TeldriveFactory : SourceFactory {
     override fun createSources(): List<Source> {
         val first = Teldrive("1")
-        val legacyCount = first.preferences.getString("teldrive_instance_count", null)
         val count = (
-            first.preferences.getString(Teldrive.EXTRA_SOURCES_COUNT_KEY, null)
-                ?: legacyCount
-                ?: Teldrive.EXTRA_SOURCES_COUNT_DEFAULT
-            ).toIntOrNull()?.coerceIn(1, Teldrive.MAX_INSTANCES) ?: 1
+            first.preferences.getString(
+                Teldrive.EXTRA_SOURCES_COUNT_KEY,
+                Teldrive.EXTRA_SOURCES_COUNT_DEFAULT,
+            ) ?: Teldrive.EXTRA_SOURCES_COUNT_DEFAULT
+        ).toIntOrNull()?.coerceIn(1, Teldrive.MAX_INSTANCES) ?: 1
 
         first.preferences.edit()
             .putString(Teldrive.EXTRA_SOURCES_COUNT_KEY, count.toString())

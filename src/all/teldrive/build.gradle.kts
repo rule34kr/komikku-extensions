@@ -4,7 +4,8 @@ plugins {
     alias(kei.plugins.extension)
 }
 
-keiyoushi {
+yuzono {
+    className = "TeldriveFactory"
     name = "Teldrive"
     versionCode = 3
     contentWarning = ContentWarning.SAFE
