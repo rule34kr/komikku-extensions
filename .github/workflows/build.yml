@@ -6,7 +6,6 @@ on:
     paths:
       - "src/all/teldrive/**"
       - "!src/all/teldrive/README.md"
-      - ".github/workflows/build.yml"
 
 permissions:
   contents: read
