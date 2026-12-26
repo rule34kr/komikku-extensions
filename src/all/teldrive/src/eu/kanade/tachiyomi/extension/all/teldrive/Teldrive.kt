@@ -288,8 +288,6 @@ abstract class Teldrive :
     }
 
     override fun setupPreferenceScreen(screen: PreferenceScreen) {
-        super.setupPreferenceScreen(screen)
-
         EditTextPreference(screen.context).apply {
             key = PREF_API_KEY
             title = "API key"
