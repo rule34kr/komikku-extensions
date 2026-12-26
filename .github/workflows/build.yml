@@ -1,0 +1,97 @@
+name: Build Komikku Teldrive Extension
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/all/teldrive/**"
+      - ".github/workflows/build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: teldrive-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Configure source repository Git object format
+        run: git config --global init.defaultObjectFormat sha1
+
+      - name: Checkout extension source
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: project
+
+      - name: Checkout Komikku build environment
+        uses: actions/checkout@v4
+        with:
+          repository: komikku-app/komikku
+          ref: master
+          path: komikku
+          fetch-depth: 0
+
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          java-version-file: komikku/.github/.java-version
+          distribution: temurin
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Overlay Teldrive source
+        run: |
+          rm -rf komikku/src/all/teldrive
+          mkdir -p komikku/src/all
+          cp -a project/src/all/teldrive komikku/src/all/teldrive
+          test -f komikku/src/all/teldrive/build.gradle.kts
+
+      - name: Format and validate source
+        working-directory: komikku
+        run: |
+          ./gradlew --no-daemon spotlessApply
+          ./gradlew --no-daemon spotlessCheck
+
+      - name: Build Teldrive extension
+        working-directory: komikku
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          ALIAS: ${{ secrets.ALIAS }}
+          KEY_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$SIGNING_KEY" ]; then
+            printf '%s' "$SIGNING_KEY" | base64 --decode > signingkey.jks
+            chmod 600 signingkey.jks
+          fi
+          ./gradlew --no-daemon :src:all:teldrive:assembleRelease
+
+      - name: Collect APK
+        working-directory: komikku
+        run: |
+          mkdir -p "$RUNNER_TEMP/teldrive-artifacts"
+          find src/all/teldrive/build/outputs/apk -name '*.apk' -exec cp {} "$RUNNER_TEMP/teldrive-artifacts/" \;
+          test -n "$(find "$RUNNER_TEMP/teldrive-artifacts" -name '*.apk' -print -quit)"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: komikku-teldrive-release
+          path: ${{ runner.temp }}/teldrive-artifacts/*.apk
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Publish catalog
+        if: ${{ secrets.SIGNING_KEY != '' }}
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          ALIAS: ${{ secrets.ALIAS }}
+          KEY_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
+        run: |
+          echo "Catalog publishing is intentionally delegated to the external release pipeline."
