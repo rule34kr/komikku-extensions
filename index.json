@@ -1,0 +1,11 @@
+{
+  "name": "Teldrive",
+  "badgeLabel": "TD",
+  "signingKey": "",
+  "contact": {
+    "website": "https://github.com/rule34kr/komikku-extensions"
+  },
+  "extensionList": {
+    "extensions": []
+  }
+}
