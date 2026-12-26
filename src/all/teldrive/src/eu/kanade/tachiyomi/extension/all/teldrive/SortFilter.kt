@@ -11,3 +11,4 @@ class SortFilter :
     val byDate get() = state?.index == 1
     val ascending get() = state?.ascending != false
 }
+
