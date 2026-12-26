@@ -6,7 +6,6 @@ plugins {
 
 keiyoushi {
     name = "Teldrive"
-    className = "TeldriveFactory"
     versionCode = 3
     contentWarning = ContentWarning.SAFE
 
