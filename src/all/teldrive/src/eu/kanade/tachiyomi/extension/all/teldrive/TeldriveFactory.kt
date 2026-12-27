@@ -27,7 +27,7 @@ class TeldriveFactory : SourceFactory {
             add(first)
             for (index in 2..count) {
                 val source = Teldrive(index.toString(), SOURCE_IDS[index - 1])
-                source.migrateLegacyInstance(first.preferences, index)
+                TeldriveInstanceMigrator.migrate(source.preferences, first.preferences, index)
                 add(source)
             }
         }

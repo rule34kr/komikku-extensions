@@ -171,30 +171,6 @@ class Teldrive(private val suffix: String, sourceId: Long) :
         TeldriveSettings(suffix, preferences, client, settingsScope, ::instanceSettings).setup(screen)
     }
 
-    internal fun migrateLegacyInstance(oldPreferences: android.content.SharedPreferences, index: Int) {
-        val editor = preferences.edit()
-        if (!preferences.contains(PREF_SERVER_URL)) {
-            oldPreferences.getString(legacyUrlKey(index), null)?.takeIf { it.isNotBlank() }
-                ?.let { editor.putString(PREF_SERVER_URL, it) }
-        }
-        if (!preferences.contains(PREF_API_KEY)) {
-            oldPreferences.getString(legacyKeyKey(index), null)?.takeIf { it.isNotBlank() }
-                ?.let { editor.putString(PREF_API_KEY, it) }
-        }
-        if (!preferences.contains(PREF_CUSTOM_LABEL)) {
-            oldPreferences.getString(legacyNameKey(index), null)
-                ?.takeIf { it.isNotBlank() && it != "인스턴스 $index" }
-                ?.let { editor.putString(PREF_CUSTOM_LABEL, it) }
-        }
-        if (!preferences.contains(PREF_ROOT_ID)) {
-            oldPreferences.getString(legacyRootIdKey(index), null)?.let { editor.putString(PREF_ROOT_ID, it) }
-        }
-        if (!preferences.contains(PREF_ROOT_NAME)) {
-            oldPreferences.getString(legacyRootNameKey(index), null)?.let { editor.putString(PREF_ROOT_NAME, it) }
-        }
-        editor.apply()
-    }
-
     companion object {
         internal const val PREF_API_KEY = "teldrive_api_key"
         private const val PREF_LEGACY_API_URL = "teldrive_api_url"
@@ -210,13 +186,6 @@ class Teldrive(private val suffix: String, sourceId: Long) :
         internal const val DEFAULT_API_URL = "http://"
         internal const val ROOT_FOLDER_NAME = "전체 폴더"
         internal const val MAX_INSTANCES = 10
-
-        private fun legacyNameKey(index: Int) = "teldrive_instance_${index}_name"
-        private fun legacyUrlKey(index: Int) = "teldrive_instance_${index}_url"
-        private fun legacyKeyKey(index: Int) = if (index == 1) PREF_API_KEY else "teldrive_instance_${index}_key"
-        private fun legacyRootIdKey(index: Int) = "teldrive_instance_${index}_root_id"
-        private fun legacyRootNameKey(index: Int) = "teldrive_instance_${index}_root_name"
-
 
         internal const val MEMO_INSTANCE = "instance"
         private const val MEMO_SIZE = "size"
