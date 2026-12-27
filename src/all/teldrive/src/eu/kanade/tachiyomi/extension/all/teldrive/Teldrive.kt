@@ -8,13 +8,10 @@ import eu.kanade.tachiyomi.source.UnmeteredSource
 import eu.kanade.tachiyomi.source.model.FilterList
 import keiyoushi.source.KeiSource
 import keiyoushi.source.model.MangasPage
-import keiyoushi.source.model.Page
 import keiyoushi.source.model.SChapter
 import keiyoushi.source.model.SManga
 import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.getPreferencesLazy
-import keiyoushi.utils.long
-import keiyoushi.zip.Entry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -31,7 +28,6 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okio.BufferedSource
-import okio.buffer
 import java.io.EOFException
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
@@ -64,6 +60,7 @@ class Teldrive(private val suffix: String, sourceId: Long) :
     private val currentShares = ConcurrentHashMap<Int, ConfiguredShare>()
     private val paths = TeldrivePaths(sourceId)
     private val catalog = TeldriveCatalog(::configuredInstances, ::seriesFolders) { instance, file -> file.toSManga(instance) }
+    private val pageLoader = TeldrivePageLoader(paths, ::share, MEMO_INSTANCE)
 
     private val SharedPreferences.displayName
         get() = getString(PREF_CUSTOM_LABEL, suffix)?.trim().orEmpty().ifBlank { suffix }
@@ -224,28 +221,7 @@ class Teldrive(private val suffix: String, sourceId: Long) :
         null
     }
 
-    override suspend fun getPageList(chapter: SChapter): List<Page> {
-        val scoped = paths.decode(chapter.url, chapter.memo[MEMO_INSTANCE]?.long?.toInt())
-        val instance = scoped.instance
-        val source = share(instance)
-        val path = scoped.path
-        return when (path.format ?: Format.FOLDER) {
-            Format.ZIP -> source.zipDirectory(path).entries
-                .filter { it.name.isImage() && !it.name.isJunk() }
-                .sortedWith(compareBy(NATURAL_ORDER) { it.name })
-                .mapIndexed { index, entry -> Page(index, imageUrl = paths.entry(instance, path, entry)) }
-
-            Format.EPUB -> Epub.open(source, path)?.images().orEmpty()
-                .mapIndexed { index, entry -> Page(index, imageUrl = paths.entry(instance, path, entry)) }
-
-            Format.UNSUPPORTED -> throw Exception("Only CBZ/ZIP, EPUB and folders of images can be read; convert ${path.substringAfterLast('.')} archives to CBZ")
-
-            Format.FOLDER -> source.list(path)
-                .filter { !it.isDirectory && it.name.isImage() && !it.name.isHidden() }
-                .sortedWith(compareBy(NATURAL_ORDER) { it.name })
-                .mapIndexed { index, file -> Page(index, imageUrl = paths.file(instance, "$path/${file.name}")) }
-        }
-    }
+    override suspend fun getPageList(chapter: SChapter) = pageLoader.load(chapter)
 
     override fun getMangaUrl(manga: SManga): String {
         val scoped = paths.decode(manga.url, manga.memo[MEMO_INSTANCE]?.long?.toInt())
