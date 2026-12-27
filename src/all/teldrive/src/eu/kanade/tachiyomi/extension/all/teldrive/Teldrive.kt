@@ -31,10 +31,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okio.BufferedSource
 import okio.buffer
-import java.io.EOFException
-import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
-import java.util.zip.ZipException
 
 @Source
 class Teldrive(private val suffix: String, sourceId: Long) :
@@ -65,6 +62,7 @@ class Teldrive(private val suffix: String, sourceId: Long) :
     private val catalog = TeldriveCatalog(::configuredInstances, ::seriesFolders) { instance, file -> file.toSManga(instance) }
     private val pageLoader = TeldrivePageLoader(paths, ::share, MEMO_INSTANCE)
     private val metadataReader = TeldriveMetadataReader()
+    private val fileOpener = TeldriveFileOpener(paths, ::share, pageLoader, ::openFile)
 
     private val SharedPreferences.displayName
         get() = getString(PREF_CUSTOM_LABEL, suffix)?.trim().orEmpty().ifBlank { suffix }
@@ -226,55 +224,8 @@ class Teldrive(private val suffix: String, sourceId: Long) :
 
     private fun displayTitle(instance: Int, title: String): String = title
 
-    private suspend fun openFile(url: HttpUrl, instance: Int): Pair<String, BufferedSource>? {
-        val source = share(instance)
-        val path = url.queryParameter("path")!!
-        return when (url.pathSegments.first()) {
-            TeldriveInterceptor.KIND_FILE -> path.substringAfterLast('/') to source.read(path)
-            TeldriveInterceptor.KIND_ENTRY -> {
-                val name = url.queryParameter("name")!!
-                val entry = Entry(
-                    name = name,
-                    method = url.queryParameter("method")!!.toInt(),
-                    compressedSize = url.queryParameter("size")!!.toLong(),
-                    localHeaderOffset = url.queryParameter("offset")!!.toLong(),
-                    localHeaderAllowance = url.queryParameter("allowance")!!.toInt(),
-                )
-                val content = try {
-                    source.readZipEntry(path, entry, verify = true)
-                } catch (e: IOException) {
-                    if (e !is ZipException && e !is EOFException) throw e
-                    val current = source.zipDirectory(path).entries.firstOrNull { it.name == name } ?: return null
-                    source.readZipEntry(path, current, verify = true)
-                }
-                name to content.buffer()
-            }
-            TeldriveInterceptor.KIND_COVER -> cover(instance, path)
-            else -> null
-        }
-    }
-
-    private suspend fun cover(instance: Int, series: String): Pair<String, BufferedSource>? {
-        val source = share(instance)
-        val files = source.list(series)
-        files.firstOrNull {
-            !it.isDirectory && it.name.substringBeforeLast('.').equals("cover", ignoreCase = true) && it.name.isImage()
-        }?.let { return it.name to source.read("$series/${it.name}") }
-        val first = files.filter { it.isChapter && it.format != Format.UNSUPPORTED && !it.isEmptyFile }
-            .minWithOrNull(compareBy(NATURAL_ORDER) { it.name })
-            ?: return null
-        val chapter = "$series/${first.name}"
-        if (first.format == Format.EPUB) {
-            val image = Epub.open(source, chapter)?.firstImage() ?: return null
-            return image.name to source.readZipEntry(chapter, image).buffer()
-        }
-        val chapterModel = SChapter.create().apply {
-            url = paths.encode(instance, chapter)
-            memo = buildJsonObject { put(MEMO_INSTANCE, instance) }
-        }
-        val page = getPageList(chapterModel).firstOrNull() ?: return null
-        return openFile(page.imageUrl!!.toHttpUrl(), instance)
-    }
+    private suspend fun openFile(url: HttpUrl, instance: Int): Pair<String, BufferedSource>? =
+        fileOpener.openFile(url, instance)
 
     override fun setupPreferenceScreen(screen: PreferenceScreen) {
         TeldriveSettings(suffix, preferences, client, settingsScope, ::instanceSettings).setup(screen)
