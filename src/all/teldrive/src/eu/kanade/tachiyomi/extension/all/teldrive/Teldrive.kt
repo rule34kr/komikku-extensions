@@ -16,8 +16,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -36,8 +34,9 @@ class Teldrive(private val suffix: String, sourceId: Long) :
     }
     private val settingsScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val paths = TeldrivePaths(sourceId)
+    private val mangaMapper = TeldriveMangaMapper(paths, ::displayTitle)
     private val shareProvider = TeldriveShareProvider(client, ::instanceSettings)
-    private val catalog = TeldriveCatalog(::configuredInstances, ::seriesFolders) { instance, file -> file.toSManga(instance) }
+    private val catalog = TeldriveCatalog(::configuredInstances, ::seriesFolders, mangaMapper::map)
     private val pageLoader = TeldrivePageLoader(paths, ::share, MEMO_INSTANCE)
     private val metadataReader = TeldriveMetadataReader()
     private val chapterLoader = TeldriveChapterLoader(paths, metadataReader, MEMO_SIZE, MEMO_MODIFIED, MEMO_INSTANCE)
@@ -101,13 +100,6 @@ class Teldrive(private val suffix: String, sourceId: Long) :
 
     private suspend fun seriesFolders(instance: Int): List<RemoteFile> =
         share(instance).list("").filter { it.isDirectory && !it.name.isHidden() }
-
-    private fun RemoteFile.toSManga(instance: Int) = SManga.create().apply {
-        url = paths.encode(instance, name)
-        title = displayTitle(instance, name)
-        thumbnailUrl = paths.cover(instance, name)
-        memo = buildJsonObject { put(MEMO_INSTANCE, instance) }
-    }
 
     private fun displayTitle(instance: Int, title: String): String = title
 
