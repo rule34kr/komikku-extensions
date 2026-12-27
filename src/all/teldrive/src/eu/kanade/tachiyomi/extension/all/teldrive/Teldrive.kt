@@ -11,7 +11,6 @@ import keiyoushi.source.model.MangasPage
 import keiyoushi.source.model.SChapter
 import keiyoushi.source.model.SManga
 import keiyoushi.utils.getPreferencesLazy
-import keiyoushi.zip.Entry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -23,8 +22,6 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okio.BufferedSource
-import okio.buffer
-import java.util.concurrent.ConcurrentHashMap
 
 @Source
 class Teldrive(private val suffix: String, sourceId: Long) :

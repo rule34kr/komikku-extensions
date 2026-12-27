@@ -89,18 +89,20 @@ class TeldriveShare(
     private suspend fun resolveFolder(path: String): RemoteFile? {
         if (path.isBlank()) return null
         filesByPath[path]?.takeIf { it.isDirectory }?.let { return it }
-        val parentPath = path.substringBeforeLast('/', "")
-        val name = path.substringAfterLast('/')
-        return list(parentPath).firstOrNull { it.isDirectory && it.name == name }
+        return findInParent(path) { it.isDirectory }
             ?: throw IllegalStateException("Teldrive folder not found: $path")
     }
 
     private suspend fun resolveFile(path: String): RemoteFile {
         filesByPath[path]?.let { return it }
+        return findInParent(path) { !it.isDirectory }
+            ?: throw IllegalStateException("Teldrive file not found: $path")
+    }
+
+    private suspend fun findInParent(path: String, predicate: (RemoteFile) -> Boolean): RemoteFile? {
         val parentPath = path.substringBeforeLast('/', "")
         val name = path.substringAfterLast('/')
-        return list(parentPath).firstOrNull { !it.isDirectory && it.name == name }
-            ?: throw IllegalStateException("Teldrive file not found: $path")
+        return list(parentPath).firstOrNull { it.name == name && predicate(it) }
     }
 
     private fun contentUrl(file: RemoteFile): HttpUrl = root.newBuilder()

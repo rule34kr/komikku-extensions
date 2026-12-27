@@ -13,7 +13,7 @@ internal class TeldriveMangaDetailsLoader(
         chapterFiles: List<RemoteFile>,
     ): Boolean {
         if (files.any { !it.isDirectory && it.name == ComicInfo.FILE_NAME }) {
-            ComicInfo.parse(source.read("$path/${ComicInfo.FILE_NAME}")).applyTo(manga)
+            metadataReader.readComicInfoFile("$path/${ComicInfo.FILE_NAME}", source).applyTo(manga)
             return true
         }
         val first = chapterFiles.filter { !it.isEmptyFile && (it.format == Format.ZIP || it.format == Format.EPUB) }

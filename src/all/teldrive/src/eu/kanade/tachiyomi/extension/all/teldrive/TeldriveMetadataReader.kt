@@ -17,9 +17,12 @@ internal class TeldriveMetadataReader {
         }
     }
 
+    suspend fun readComicInfoFile(path: String, source: Share): ComicInfo =
+        ComicInfo.parse(source.read(path))
+
     suspend fun readComicInfo(path: String, file: RemoteFile, source: Share): ComicInfo? = if (file.isDirectory) {
         source.list(path).firstOrNull { !it.isDirectory && it.name == ComicInfo.FILE_NAME }
-            ?.let { ComicInfo.parse(source.read("$path/${it.name}")) }
+            ?.let { readComicInfoFile("$path/${it.name}", source) }
     } else {
         damagedAsNull {
             source.zipDirectory(path).entries.firstOrNull { it.name == ComicInfo.FILE_NAME }
