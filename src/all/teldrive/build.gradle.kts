@@ -7,7 +7,7 @@ plugins {
 keiyoushi {
     factoryClass = "eu.kanade.tachiyomi.extension.all.teldrive.TeldriveFactory"
     name = "Teldrive"
-    versionCode = 25
+    versionCode = 26
     contentWarning = ContentWarning.SAFE
 
     source {

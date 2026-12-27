@@ -152,13 +152,14 @@ class Teldrive(private val suffix: String, sourceId: Long) :
 
     override suspend fun getPageList(chapter: SChapter) = pageLoader.load(chapter)
 
-    override fun getMangaUrl(manga: SManga): String {
-        val scoped = paths.decode(manga.url, manga.memo[MEMO_INSTANCE]?.long?.toInt())
-        return share(scoped.instance).url(scoped.path)
-    }
+    override fun getMangaUrl(manga: SManga): String =
+        resolveRemoteUrl(manga.url, manga.memo[MEMO_INSTANCE])
 
-    override fun getChapterUrl(chapter: SChapter): String {
-        val scoped = paths.decode(chapter.url, chapter.memo[MEMO_INSTANCE]?.long?.toInt())
+    override fun getChapterUrl(chapter: SChapter): String =
+        resolveRemoteUrl(chapter.url, chapter.memo[MEMO_INSTANCE])
+
+    private fun resolveRemoteUrl(value: String, memoInstance: JsonElement?): String {
+        val scoped = paths.decode(value, memoInstance?.long?.toInt())
         return share(scoped.instance).url(scoped.path)
     }
 
