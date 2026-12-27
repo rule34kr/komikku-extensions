@@ -1,10 +1,6 @@
 package eu.kanade.tachiyomi.extension.all.teldrive
 
 import android.content.SharedPreferences
-import android.text.InputType
-import androidx.preference.EditTextPreference
-import androidx.preference.ListPreference
-import androidx.preference.Preference
 import androidx.preference.PreferenceScreen
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import keiyoushi.annotation.Source
@@ -377,80 +373,7 @@ class Teldrive(private val suffix: String, sourceId: Long) :
     }
 
     override fun setupPreferenceScreen(screen: PreferenceScreen) {
-        if (suffix == "1") {
-            ListPreference(screen.context).apply {
-                key = EXTRA_SOURCES_COUNT_KEY
-                title = "인스턴스 개수"
-                summary = "생성할 Teldrive 확장앱 인스턴스 수입니다. 변경 후 앱을 재시작하세요."
-                entries = (1..MAX_INSTANCES).map { "${it}개" }.toTypedArray()
-                entryValues = (1..MAX_INSTANCES).map(Int::toString).toTypedArray()
-                setDefaultValue(EXTRA_SOURCES_COUNT_DEFAULT)
-            }.also(screen::addPreference)
-        }
-
-        val current = instanceSettings(1)
-        EditTextPreference(screen.context).apply {
-            key = PREF_CUSTOM_LABEL
-            title = "인스턴스 이름"
-            summary = "확장앱 이름 뒤에 표시할 인스턴스 이름입니다. 변경 후 앱을 재시작하세요. (${preferences.displayName})"
-            dialogTitle = title
-            setDefaultValue(suffix)
-            setOnPreferenceChangeListener { _, value ->
-                summary = (value as String).trim().ifBlank { suffix }
-                true
-            }
-        }.also(screen::addPreference)
-
-        EditTextPreference(screen.context).apply {
-            key = PREF_SERVER_URL
-            title = "API URL"
-            summary = current.apiUrl.ifBlank { DEFAULT_API_URL }
-            dialogTitle = title
-            setDefaultValue(DEFAULT_API_URL)
-            setOnBindEditTextListener {
-                it.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-                it.hint = DEFAULT_API_URL
-                it.setHorizontallyScrolling(true)
-            }
-            setOnPreferenceChangeListener { _, value ->
-                val text = (value as String).trim()
-                val valid = text == DEFAULT_API_URL || text.toHttpUrlOrNull() != null
-                if (valid) summary = text
-                valid
-            }
-        }.also(screen::addPreference)
-
-        EditTextPreference(screen.context).apply {
-            key = PREF_API_KEY
-            title = "API Key"
-            summary = if (current.apiKey.isEmpty()) "X-Api-Key" else "설정됨"
-            dialogTitle = title
-            setOnBindEditTextListener {
-                it.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            }
-            setOnPreferenceChangeListener { _, value ->
-                summary = if ((value as String).isBlank()) "X-Api-Key" else "설정됨"
-                true
-            }
-        }.also(screen::addPreference)
-
-        Preference(screen.context).apply {
-            key = PREF_ROOT_PICKER
-            title = "루트 폴더"
-            summary = current.rootFolderName
-            setOnPreferenceClickListener {
-                TeldriveFolderPicker(
-                    preferences,
-                    client,
-                    settingsScope,
-                    ::instanceSettings,
-                    PREF_ROOT_ID,
-                    PREF_ROOT_NAME,
-                    ROOT_FOLDER_NAME,
-                ).show(screen.context, 1, "", this)
-                true
-            }
-        }.also(screen::addPreference)
+        TeldriveSettings(suffix, preferences, client, settingsScope, ::instanceSettings).setup(screen)
     }
 
     internal fun migrateLegacyInstance(oldPreferences: android.content.SharedPreferences, index: Int) {
@@ -478,19 +401,19 @@ class Teldrive(private val suffix: String, sourceId: Long) :
     }
 
     companion object {
-        private const val PREF_API_KEY = "teldrive_api_key"
+        internal const val PREF_API_KEY = "teldrive_api_key"
         private const val PREF_LEGACY_API_URL = "teldrive_api_url"
         private const val PREF_BASE_URL_KEY = "overrideBaseUrl"
-        private const val PREF_SERVER_URL = "teldrive_server_url"
-        private const val PREF_CUSTOM_LABEL = "pref_label"
-        private const val PREF_ROOT_ID = "teldrive_root_folder_id"
-        private const val PREF_ROOT_NAME = "teldrive_root_folder_name"
-        private const val PREF_ROOT_PICKER = "teldrive_root_folder_picker"
+        internal const val PREF_SERVER_URL = "teldrive_server_url"
+        internal const val PREF_CUSTOM_LABEL = "pref_label"
+        internal const val PREF_ROOT_ID = "teldrive_root_folder_id"
+        internal const val PREF_ROOT_NAME = "teldrive_root_folder_name"
+        internal const val PREF_ROOT_PICKER = "teldrive_root_folder_picker"
         internal const val EXTRA_SOURCES_COUNT_KEY = "extraSourcesCount"
         internal const val EXTRA_SOURCES_COUNT_DEFAULT = "3"
         private const val DEFAULT_BASE_URL = "https://example.com/api"
-        private const val DEFAULT_API_URL = "http://"
-        private const val ROOT_FOLDER_NAME = "전체 폴더"
+        internal const val DEFAULT_API_URL = "http://"
+        internal const val ROOT_FOLDER_NAME = "전체 폴더"
         internal const val MAX_INSTANCES = 10
 
         private fun legacyNameKey(index: Int) = "teldrive_instance_${index}_name"
