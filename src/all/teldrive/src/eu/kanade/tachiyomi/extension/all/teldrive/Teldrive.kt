@@ -10,16 +10,12 @@ import keiyoushi.source.KeiSource
 import keiyoushi.source.model.MangasPage
 import keiyoushi.source.model.SChapter
 import keiyoushi.source.model.SManga
-import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.getPreferencesLazy
-import keiyoushi.utils.long
 import keiyoushi.zip.Entry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -44,6 +40,8 @@ class Teldrive(private val suffix: String, sourceId: Long) :
     private val metadataReader = TeldriveMetadataReader()
     private val chapterLoader = TeldriveChapterLoader(paths, metadataReader, MEMO_SIZE, MEMO_MODIFIED, MEMO_INSTANCE)
     private val mangaDetailsLoader = TeldriveMangaDetailsLoader(metadataReader)
+    private val updateLoader = TeldriveMangaUpdateLoader(paths, ::share, mangaDetailsLoader, chapterLoader, MEMO_INSTANCE, ::displayTitle)
+    private val remoteUrlResolver = TeldriveRemoteUrlResolver(paths, ::share, MEMO_INSTANCE)
     private val fileOpener = TeldriveFileOpener(paths, ::share, pageLoader, ::openFile)
 
     private val SharedPreferences.displayName
@@ -87,53 +85,15 @@ class Teldrive(private val suffix: String, sourceId: Long) :
         chapters: List<SChapter>,
         fetchDetails: Boolean,
         fetchChapters: Boolean,
-    ): SMangaUpdate {
-        val scoped = paths.decode(manga.url, manga.memo[MEMO_INSTANCE]?.long?.toInt())
-        val source = share(scoped.instance)
-        val files = source.list(scoped.path)
-        val chapterFiles = files.filter { it.isChapter }
-        return SMangaUpdate(
-            manga = { if (fetchDetails) mangaDetails(manga, scoped.instance, scoped.path, source, files, chapterFiles) else manga },
-            chapters = { if (fetchChapters) chapterList(scoped.instance, scoped.path, source, chapterFiles, chapters) else chapters },
-        )
-    }
-
-    private suspend fun mangaDetails(
-        manga: SManga,
-        instance: Int,
-        path: String,
-        source: Share,
-        files: List<RemoteFile>,
-        chapterFiles: List<RemoteFile>,
-    ): SManga {
-        manga.memo = buildJsonObject { put(MEMO_INSTANCE, instance) }
-        manga.thumbnailUrl = paths.cover(instance, path)
-        if (mangaDetailsLoader.load(manga, path, source, files, chapterFiles)) {
-            manga.title = displayTitle(instance, manga.title)
-        }
-        return manga
-    }
-
-    private suspend fun chapterList(
-        instance: Int,
-        mangaPath: String,
-        source: Share,
-        chapterFiles: List<RemoteFile>,
-        known: List<SChapter>,
-    ): List<SChapter> = chapterLoader.load(instance, mangaPath, source, chapterFiles, known)
+    ) = updateLoader.load(manga, chapters, fetchDetails, fetchChapters)
 
     override suspend fun getPageList(chapter: SChapter) = pageLoader.load(chapter)
 
     override fun getMangaUrl(manga: SManga): String =
-        resolveRemoteUrl(manga.url, manga.memo[MEMO_INSTANCE])
+        remoteUrlResolver.resolve(manga.url, manga.memo[MEMO_INSTANCE])
 
     override fun getChapterUrl(chapter: SChapter): String =
-        resolveRemoteUrl(chapter.url, chapter.memo[MEMO_INSTANCE])
-
-    private fun resolveRemoteUrl(value: String, memoInstance: JsonElement?): String {
-        val scoped = paths.decode(value, memoInstance?.long?.toInt())
-        return share(scoped.instance).url(scoped.path)
-    }
+        remoteUrlResolver.resolve(chapter.url, chapter.memo[MEMO_INSTANCE])
 
     override fun getFilterList(data: JsonElement?) = FilterList(SortFilter())
 
