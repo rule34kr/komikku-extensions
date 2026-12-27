@@ -19,7 +19,7 @@ internal class ConfiguredShare(val settings: InstanceSettings, val share: Share)
 internal enum class Format { FOLDER, ZIP, EPUB, UNSUPPORTED }
 
 internal val RemoteFile.format: Format?
-    get() = if (isDirectory) Format.FOLDER else name.fileFormat
+    get() = if (isDirectory) Format.FOLDER else name.format
 
 internal val RemoteFile.isChapter: Boolean
     get() = !name.isHidden() && format != null
@@ -29,7 +29,7 @@ internal val RemoteFile.isEmptyFile: Boolean
 
 internal fun String.isHidden() = startsWith('.') || lowercase() in SYSTEM_FOLDERS
 
-private val String.fileFormat: Format?
+internal val String.format: Format?
     get() = when (substringAfterLast('.', "").lowercase()) {
         "zip", "cbz" -> Format.ZIP
         "epub" -> Format.EPUB
