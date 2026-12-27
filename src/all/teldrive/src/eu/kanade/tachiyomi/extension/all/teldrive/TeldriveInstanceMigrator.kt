@@ -3,6 +3,31 @@ package eu.kanade.tachiyomi.extension.all.teldrive
 import android.content.SharedPreferences
 
 internal object TeldriveInstanceMigrator {
+    fun migratePrimary(preferences: SharedPreferences) {
+        if (!preferences.contains(Teldrive.PREF_SERVER_URL)) {
+            val legacyUrl = preferences.getString("teldrive_instance_1_url", null)
+                ?: preferences.getString("teldrive_api_url", null)
+                ?: preferences.getString("overrideBaseUrl", null)
+                    ?.takeIf { it.trimEnd('/') != "https://example.com/api" }
+            if (!legacyUrl.isNullOrBlank()) {
+                preferences.edit().putString(Teldrive.PREF_SERVER_URL, legacyUrl).apply()
+            }
+        }
+        if (!preferences.contains(Teldrive.PREF_CUSTOM_LABEL)) {
+            preferences.getString("teldrive_instance_1_name", null)
+                ?.takeIf { it.isNotBlank() && it != "인스턴스 1" }
+                ?.let { preferences.edit().putString(Teldrive.PREF_CUSTOM_LABEL, it).apply() }
+        }
+        if (!preferences.contains(Teldrive.PREF_ROOT_ID)) {
+            preferences.getString("teldrive_instance_1_root_id", null)
+                ?.let { preferences.edit().putString(Teldrive.PREF_ROOT_ID, it).apply() }
+        }
+        if (!preferences.contains(Teldrive.PREF_ROOT_NAME)) {
+            preferences.getString("teldrive_instance_1_root_name", null)
+                ?.let { preferences.edit().putString(Teldrive.PREF_ROOT_NAME, it).apply() }
+        }
+    }
+
     fun migrate(
         preferences: SharedPreferences,
         oldPreferences: SharedPreferences,

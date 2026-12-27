@@ -34,22 +34,7 @@ class Teldrive(private val suffix: String, sourceId: Long) :
     ConfigurableSource,
     UnmeteredSource {
     internal val preferences by getPreferencesLazy {
-        if (!contains(PREF_SERVER_URL)) {
-            val legacyUrl = getString("teldrive_instance_1_url", null)
-                ?: getString(PREF_LEGACY_API_URL, null)
-                ?: getString(PREF_BASE_URL_KEY, null)?.takeIf { it.trimEnd('/') != DEFAULT_BASE_URL }
-            if (!legacyUrl.isNullOrBlank()) edit().putString(PREF_SERVER_URL, legacyUrl).apply()
-        }
-        if (!contains(PREF_CUSTOM_LABEL)) {
-            getString("teldrive_instance_1_name", null)?.takeIf { it.isNotBlank() && it != "인스턴스 1" }
-                ?.let { edit().putString(PREF_CUSTOM_LABEL, it).apply() }
-        }
-        if (!contains(PREF_ROOT_ID)) {
-            getString("teldrive_instance_1_root_id", null)?.let { edit().putString(PREF_ROOT_ID, it).apply() }
-        }
-        if (!contains(PREF_ROOT_NAME)) {
-            getString("teldrive_instance_1_root_name", null)?.let { edit().putString(PREF_ROOT_NAME, it).apply() }
-        }
+        TeldriveInstanceMigrator.migratePrimary(this)
     }
     private val settingsScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val paths = TeldrivePaths(sourceId)
