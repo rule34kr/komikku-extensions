@@ -3,7 +3,7 @@ package eu.kanade.tachiyomi.extension.all.teldrive
 import keiyoushi.zip.Entry
 import okhttp3.HttpUrl
 
-internal class TeldrivePaths(sourceId: Long) {
+internal class TeldrivePaths(private val sourceId: Long) {
     val host: String
         get() = "s$sourceId$HOST_SUFFIX"
 
