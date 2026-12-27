@@ -377,7 +377,7 @@ class Teldrive(private val suffix: String, sourceId: Long) :
             memo = buildJsonObject { put(MEMO_INSTANCE, instance) }
         }
         val page = getPageList(chapterModel).firstOrNull() ?: return null
-        return open(page.imageUrl!!.toHttpUrl(), instance)
+        return openFile(page.imageUrl!!.toHttpUrl(), instance)
     }
 
     override fun setupPreferenceScreen(screen: PreferenceScreen) {

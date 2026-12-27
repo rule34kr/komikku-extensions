@@ -6,7 +6,6 @@ import keiyoushi.utils.parseAs
 import keiyoushi.zip.ZipDirectory
 import keiyoushi.zip.rangeSource
 import keiyoushi.zip.zipDirectory
-import kotlinx.serialization.Serializable
 import okhttp3.Headers
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -120,23 +119,3 @@ class TeldriveShare(
         lastModified = runCatching { Instant.parse(modTime).toEpochMilli() }.getOrDefault(0L),
     )
 }
-
-@Serializable
-class TeldriveFilesResponse(
-    val items: List<TeldriveFile> = emptyList(),
-    val nextCursor: String? = null,
-)
-
-@Serializable
-class TeldriveFile(
-    val id: String,
-    val parentId: String? = null,
-    val name: String,
-    val kind: String,
-    val mimeType: String? = null,
-    val size: Long? = null,
-    val encryption: Boolean = false,
-    val status: String = "active",
-    val modTime: String = "",
-    val parentPath: String? = null,
-)
