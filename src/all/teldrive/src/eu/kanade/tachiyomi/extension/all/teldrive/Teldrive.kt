@@ -36,12 +36,10 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import net.greypanther.natsort.CaseInsensitiveSimpleNaturalComparator
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
@@ -522,46 +520,6 @@ class Teldrive(private val suffix: String, sourceId: Long) :
         }
     }
 
-    private data class ScopedPath(val instance: Int, val path: String)
-
-    private data class InstanceSettings(
-        val index: Int,
-        val name: String,
-        val apiUrl: String,
-        val apiKey: String,
-        val rootFolderId: String?,
-        val rootFolderName: String,
-    )
-
-    private class ConfiguredShare(val settings: InstanceSettings, val share: Share)
-
-    private enum class Format { FOLDER, ZIP, EPUB, UNSUPPORTED }
-
-    private val RemoteFile.format get() = if (isDirectory) Format.FOLDER else name.format
-
-    private val RemoteFile.isChapter get() = !name.isHidden() && format != null
-
-    private val RemoteFile.isEmptyFile get() = !isDirectory && size == 0L
-
-    private fun String.isHidden() = startsWith('.') || lowercase() in SYSTEM_FOLDERS
-
-    private val String.format get() = when (substringAfterLast('.', "").lowercase()) {
-        "zip", "cbz" -> Format.ZIP
-        "epub" -> Format.EPUB
-        "rar", "cbr", "7z", "cb7", "tar", "cbt" -> Format.UNSUPPORTED
-        else -> null
-    }
-
-    private fun String.isImage() = substringAfterLast('.', "").lowercase() in IMAGE_EXTENSIONS
-
-    private fun String.isJunk() = startsWith("__MACOSX/") || substringAfterLast('/').startsWith("._")
-
-    private fun String.mimeType() = when (val extension = substringAfterLast('.').lowercase()) {
-        "jpg", "jpeg" -> "image/jpeg"
-        "heic" -> "image/heif"
-        else -> "image/$extension"
-    }.toMediaType()
-
     internal fun migrateLegacyInstance(oldPreferences: android.content.SharedPreferences, index: Int) {
         val editor = preferences.edit()
         if (!preferences.contains(PREF_SERVER_URL)) {
@@ -617,17 +575,5 @@ class Teldrive(private val suffix: String, sourceId: Long) :
         private const val MEMO_SIZE = "size"
         private const val MEMO_MODIFIED = "modified"
 
-        private const val METADATA_READS = 4
-
-        private val SYSTEM_FOLDERS = setOf(
-            "@eadir", "#recycle", "#snapshot", "@recycle", "@recently-snapshot",
-            "\$recycle.bin", "system volume information",
-        )
-
-        private val IMAGE_EXTENSIONS = setOf(
-            "avif", "gif", "heif", "heic", "jpg", "jpeg", "jxl", "png", "webp", "jp2", "jpx",
-        )
-
-        private val NATURAL_ORDER = CaseInsensitiveSimpleNaturalComparator.getInstance<String>()
     }
 }
