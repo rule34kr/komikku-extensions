@@ -17,11 +17,6 @@ import keiyoushi.zip.Entry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -62,6 +57,7 @@ class Teldrive(private val suffix: String, sourceId: Long) :
     private val catalog = TeldriveCatalog(::configuredInstances, ::seriesFolders) { instance, file -> file.toSManga(instance) }
     private val pageLoader = TeldrivePageLoader(paths, ::share, MEMO_INSTANCE)
     private val metadataReader = TeldriveMetadataReader()
+    private val chapterLoader = TeldriveChapterLoader(paths, metadataReader, MEMO_SIZE, MEMO_MODIFIED, MEMO_INSTANCE)
     private val fileOpener = TeldriveFileOpener(paths, ::share, pageLoader, ::openFile)
 
     private val SharedPreferences.displayName
@@ -163,40 +159,7 @@ class Teldrive(private val suffix: String, sourceId: Long) :
         source: Share,
         chapterFiles: List<RemoteFile>,
         known: List<SChapter>,
-    ): List<SChapter> {
-        val knownByUrl = known.associateBy { it.url }
-        val permits = Semaphore(METADATA_READS)
-        return coroutineScope {
-            chapterFiles.sortedWith(compareByDescending(NATURAL_ORDER) { it.name }).map { file ->
-                async {
-                    val path = "$mangaPath/${file.name}"
-                    val scopedPath = paths.encode(instance, path)
-                    val previous = knownByUrl[scopedPath]
-                    SChapter.create().apply {
-                        url = scopedPath
-                        name = if (file.isDirectory) file.name else file.name.substringBeforeLast('.')
-                        dateUpload = file.lastModified
-                        memo = buildJsonObject {
-                            put(MEMO_SIZE, file.size)
-                            put(MEMO_MODIFIED, file.lastModified)
-                            put(MEMO_INSTANCE, instance)
-                        }
-                        if (previous != null &&
-                            previous.memo[MEMO_SIZE]?.long == file.size &&
-                            previous.memo[MEMO_MODIFIED]?.long == file.lastModified
-                        ) {
-                            name = previous.name
-                            chapterNumber = previous.chapterNumber
-                            scanlators = previous.scanlators
-                            dateUpload = previous.dateUpload
-                        } else {
-                            permits.withPermit { metadataReader.readChapterMetadata(path, file, source, this) }
-                        }
-                    }
-                }
-            }.awaitAll()
-        }
-    }
+    ): List<SChapter> = chapterLoader.load(instance, mangaPath, source, chapterFiles, known)
 
     override suspend fun getPageList(chapter: SChapter) = pageLoader.load(chapter)
 
