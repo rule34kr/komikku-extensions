@@ -64,6 +64,7 @@ class Teldrive(private val suffix: String, sourceId: Long) :
     private val paths = TeldrivePaths(sourceId)
     private val catalog = TeldriveCatalog(::configuredInstances, ::seriesFolders) { instance, file -> file.toSManga(instance) }
     private val pageLoader = TeldrivePageLoader(paths, ::share, MEMO_INSTANCE)
+    private val metadataReader = TeldriveMetadataReader()
 
     private val SharedPreferences.displayName
         get() = getString(PREF_CUSTOM_LABEL, suffix)?.trim().orEmpty().ifBlank { suffix }
@@ -152,7 +153,7 @@ class Teldrive(private val suffix: String, sourceId: Long) :
         if (first.format == Format.EPUB) {
             damagedAsNull { Epub.open(source, chapterPath) }?.applyTo(manga)
         } else {
-            chapterComicInfo(chapterPath, first, source)?.applyTo(manga)
+            metadataReader.readComicInfo(chapterPath, first, source)?.applyTo(manga)
         }
         manga.title = displayTitle(instance, manga.title)
         return manga
@@ -191,37 +192,12 @@ class Teldrive(private val suffix: String, sourceId: Long) :
                             scanlators = previous.scanlators
                             dateUpload = previous.dateUpload
                         } else {
-                            permits.withPermit { readMetadata(path, file, source, this) }
+                            permits.withPermit { metadataReader.readChapterMetadata(path, file, source, this) }
                         }
                     }
                 }
             }.awaitAll()
         }
-    }
-
-    private suspend fun readMetadata(path: String, file: RemoteFile, source: Share, chapter: SChapter) {
-        if (file.isEmptyFile) return
-        when (file.format) {
-            Format.EPUB -> damagedAsNull { Epub.open(source, path) }?.applyTo(chapter)
-            Format.ZIP, Format.FOLDER -> chapterComicInfo(path, file, source)?.applyTo(chapter)
-            Format.UNSUPPORTED, null -> Unit
-        }
-    }
-
-    private suspend fun chapterComicInfo(path: String, file: RemoteFile, source: Share): ComicInfo? = if (file.isDirectory) {
-        source.list(path).firstOrNull { !it.isDirectory && it.name == ComicInfo.FILE_NAME }
-            ?.let { ComicInfo.parse(source.read("$path/${it.name}")) }
-    } else {
-        damagedAsNull {
-            source.zipDirectory(path).entries.firstOrNull { it.name == ComicInfo.FILE_NAME }
-                ?.let { ComicInfo.parse(source.readZipEntry(path, it).buffer()) }
-        }
-    }
-
-    private inline fun <T> damagedAsNull(read: () -> T?): T? = try {
-        read()
-    } catch (_: ZipException) {
-        null
     }
 
     override suspend fun getPageList(chapter: SChapter) = pageLoader.load(chapter)
