@@ -1248,6 +1248,81 @@
             "homeUrl": "https://example.com/api"
           }
         ]
+      },
+      {
+        "name": "Teldrive",
+        "packageName": "eu.kanade.tachiyomi.extension.all.teldrive",
+        "resources": {
+          "apkUrl": "https://cdn.jsdelivr.net/gh/rule34kr/komikku-extensions@repo/apk/tachiyomi-all.teldrive-v1.6.17.apk",
+          "iconUrl": "https://cdn.jsdelivr.net/gh/rule34kr/komikku-extensions@main/src/all/teldrive/res/mipmap-xhdpi/ic_launcher.png",
+          "jarUrl": "https://raw.githubusercontent.com/rule34kr/komikku-extensions/repo/jar/tachiyomi-all.teldrive-v1.6.17.jar"
+        },
+        "extensionLib": "1.6",
+        "versionCode": "106017",
+        "versionName": "1.6.17",
+        "contentWarning": "CONTENT_WARNING_SAFE",
+        "sources": [
+          {
+            "id": "5819495366209846687",
+            "name": "Teldrive (1)",
+            "language": "all",
+            "homeUrl": "https://example.com/api"
+          },
+          {
+            "id": "5748254415763359382",
+            "name": "Teldrive (2)",
+            "language": "all",
+            "homeUrl": "https://example.com/api"
+          },
+          {
+            "id": "5047828311580099984",
+            "name": "Teldrive (3)",
+            "language": "all",
+            "homeUrl": "https://example.com/api"
+          },
+          {
+            "id": "7426690357675189201",
+            "name": "Teldrive (4)",
+            "language": "all",
+            "homeUrl": "https://example.com/api"
+          },
+          {
+            "id": "8403475926545195074",
+            "name": "Teldrive (5)",
+            "language": "all",
+            "homeUrl": "https://example.com/api"
+          },
+          {
+            "id": "741281696112899937",
+            "name": "Teldrive (6)",
+            "language": "all",
+            "homeUrl": "https://example.com/api"
+          },
+          {
+            "id": "375734556146472187",
+            "name": "Teldrive (7)",
+            "language": "all",
+            "homeUrl": "https://example.com/api"
+          },
+          {
+            "id": "7730217944579696978",
+            "name": "Teldrive (8)",
+            "language": "all",
+            "homeUrl": "https://example.com/api"
+          },
+          {
+            "id": "8704608051171024206",
+            "name": "Teldrive (9)",
+            "language": "all",
+            "homeUrl": "https://example.com/api"
+          },
+          {
+            "id": "5727409459880724166",
+            "name": "Teldrive (10)",
+            "language": "all",
+            "homeUrl": "https://example.com/api"
+          }
+        ]
       }
     ]
   }
