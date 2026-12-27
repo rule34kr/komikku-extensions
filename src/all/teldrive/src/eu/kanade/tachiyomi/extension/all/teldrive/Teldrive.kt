@@ -58,6 +58,7 @@ class Teldrive(private val suffix: String, sourceId: Long) :
     private val pageLoader = TeldrivePageLoader(paths, ::share, MEMO_INSTANCE)
     private val metadataReader = TeldriveMetadataReader()
     private val chapterLoader = TeldriveChapterLoader(paths, metadataReader, MEMO_SIZE, MEMO_MODIFIED, MEMO_INSTANCE)
+    private val mangaDetailsLoader = TeldriveMangaDetailsLoader(metadataReader)
     private val fileOpener = TeldriveFileOpener(paths, ::share, pageLoader, ::openFile)
 
     private val SharedPreferences.displayName
@@ -135,21 +136,9 @@ class Teldrive(private val suffix: String, sourceId: Long) :
     ): SManga {
         manga.memo = buildJsonObject { put(MEMO_INSTANCE, instance) }
         manga.thumbnailUrl = paths.cover(instance, path)
-        if (files.any { !it.isDirectory && it.name == ComicInfo.FILE_NAME }) {
-            ComicInfo.parse(source.read("$path/${ComicInfo.FILE_NAME}")).applyTo(manga)
+        if (mangaDetailsLoader.load(manga, path, source, files, chapterFiles)) {
             manga.title = displayTitle(instance, manga.title)
-            return manga
         }
-        val first = chapterFiles.filter { !it.isEmptyFile && (it.format == Format.ZIP || it.format == Format.EPUB) }
-            .minWithOrNull(compareBy(NATURAL_ORDER) { it.name })
-            ?: return manga
-        val chapterPath = "$path/${first.name}"
-        if (first.format == Format.EPUB) {
-            metadataReader.readEpubMetadata(chapterPath, source)?.applyTo(manga)
-        } else {
-            metadataReader.readComicInfo(chapterPath, first, source)?.applyTo(manga)
-        }
-        manga.title = displayTitle(instance, manga.title)
         return manga
     }
 
