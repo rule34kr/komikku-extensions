@@ -151,7 +151,7 @@ class Teldrive(private val suffix: String, sourceId: Long) :
             ?: return manga
         val chapterPath = "$path/${first.name}"
         if (first.format == Format.EPUB) {
-            damagedAsNull { Epub.open(source, chapterPath) }?.applyTo(manga)
+            metadataReader.readEpubMetadata(chapterPath, source)?.applyTo(manga)
         } else {
             metadataReader.readComicInfo(chapterPath, first, source)?.applyTo(manga)
         }

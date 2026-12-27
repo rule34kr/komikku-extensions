@@ -5,6 +5,9 @@ import okio.buffer
 import java.util.zip.ZipException
 
 internal class TeldriveMetadataReader {
+    suspend fun readEpubMetadata(path: String, source: Share): Epub? =
+        damagedAsNull { Epub.open(source, path) }
+
     suspend fun readChapterMetadata(path: String, file: RemoteFile, source: Share, chapter: SChapter) {
         if (file.isEmptyFile) return
         when (file.format) {
