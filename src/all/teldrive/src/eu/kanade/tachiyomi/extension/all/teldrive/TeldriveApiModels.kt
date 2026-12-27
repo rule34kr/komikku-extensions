@@ -21,4 +21,3 @@ class TeldriveFile(
     val modTime: String = "",
     val parentPath: String? = null,
 )
-

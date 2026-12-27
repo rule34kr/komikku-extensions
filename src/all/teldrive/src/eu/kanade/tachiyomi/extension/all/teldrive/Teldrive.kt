@@ -1,9 +1,7 @@
 package eu.kanade.tachiyomi.extension.all.teldrive
 
-import android.app.AlertDialog
 import android.content.SharedPreferences
 import android.text.InputType
-import android.widget.Toast
 import androidx.preference.EditTextPreference
 import androidx.preference.ListPreference
 import androidx.preference.Preference
@@ -28,8 +26,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.JsonElement
@@ -443,56 +439,18 @@ class Teldrive(private val suffix: String, sourceId: Long) :
             title = "루트 폴더"
             summary = current.rootFolderName
             setOnPreferenceClickListener {
-                showFolderPicker(screen.context, 1, "", this)
+                TeldriveFolderPicker(
+                    preferences,
+                    client,
+                    settingsScope,
+                    ::instanceSettings,
+                    PREF_ROOT_ID,
+                    PREF_ROOT_NAME,
+                    ROOT_FOLDER_NAME,
+                ).show(screen.context, 1, "", this)
                 true
             }
         }.also(screen::addPreference)
-    }
-
-    private fun showFolderPicker(context: android.content.Context, instance: Int, path: String, rootPreference: Preference) {
-        val settings = instanceSettings(instance)
-        if (settings.apiUrl.toHttpUrlOrNull() == null || settings.apiKey.isBlank()) {
-            Toast.makeText(context, "먼저 인스턴스의 API URL과 API Key를 입력하세요.", Toast.LENGTH_LONG).show()
-            return
-        }
-        settingsScope.launch {
-            val result = runCatching {
-                withContext(Dispatchers.IO) {
-                    val browser = TeldriveShare(client, settings.apiUrl, settings.apiKey)
-                    browser.list(path).filter { it.isDirectory && !it.name.isHidden() } to browser.folder(path)
-                }
-            }
-            result.onSuccess { (folders, currentFolder) ->
-                val labels = buildList {
-                    if (path.isNotBlank()) add(".. (상위 폴더)")
-                    addAll(folders.map { "폴더 · " + it.name })
-                }.toTypedArray()
-                AlertDialog.Builder(context)
-                    .setTitle("루트 폴더 선택 · " + path.ifBlank { ROOT_FOLDER_NAME })
-                    .setItems(labels) { _, which ->
-                        val parentOffset = if (path.isBlank()) 0 else 1
-                        if (parentOffset == 1 && which == 0) {
-                            showFolderPicker(context, instance, path.substringBeforeLast('/', ""), rootPreference)
-                        } else {
-                            val folder = folders[which - parentOffset]
-                            val childPath = if (path.isBlank()) folder.name else "$path/" + folder.name
-                            showFolderPicker(context, instance, childPath, rootPreference)
-                        }
-                    }
-                    .setPositiveButton("현재 폴더 선택") { _, _ ->
-                        val editor = preferences.edit()
-                        if (currentFolder == null) editor.remove(PREF_ROOT_ID)
-                        else editor.putString(PREF_ROOT_ID, currentFolder.id)
-                        editor.putString(PREF_ROOT_NAME, path.substringAfterLast('/').ifBlank { ROOT_FOLDER_NAME }).apply()
-                        rootPreference.summary = path.substringAfterLast('/').ifBlank { ROOT_FOLDER_NAME }
-                        Toast.makeText(context, "루트 폴더를 저장했습니다.", Toast.LENGTH_SHORT).show()
-                    }
-                    .setNegativeButton("취소", null)
-                    .show()
-            }.onFailure {
-                Toast.makeText(context, "폴더 목록을 불러오지 못했습니다: " + it.message, Toast.LENGTH_LONG).show()
-            }
-        }
     }
 
     internal fun migrateLegacyInstance(oldPreferences: android.content.SharedPreferences, index: Int) {
