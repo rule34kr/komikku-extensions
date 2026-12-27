@@ -278,7 +278,7 @@ class Teldrive(private val suffix: String, sourceId: Long) :
         private fun legacyRootNameKey(index: Int) = "teldrive_instance_${index}_root_name"
 
 
-        private const val MEMO_INSTANCE = "instance"
+        internal const val MEMO_INSTANCE = "instance"
         private const val MEMO_SIZE = "size"
         private const val MEMO_MODIFIED = "modified"
 
