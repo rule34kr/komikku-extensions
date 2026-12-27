@@ -63,6 +63,7 @@ class Teldrive(private val suffix: String, sourceId: Long) :
     }
     private val settingsScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val currentShares = ConcurrentHashMap<Int, ConfiguredShare>()
+    private val paths = TeldrivePaths(sourceId)
 
     private val SharedPreferences.displayName
         get() = getString(PREF_CUSTOM_LABEL, suffix)?.trim().orEmpty().ifBlank { suffix }
@@ -104,9 +105,7 @@ class Teldrive(private val suffix: String, sourceId: Long) :
             .also { currentShares[index] = ConfiguredShare(settings, it) }
     }
 
-    private val host get() = "s$id$HOST_SUFFIX"
-
-    override fun OkHttpClient.Builder.configureClient() = addInterceptor(TeldriveInterceptor(host, ::openFile))
+    override fun OkHttpClient.Builder.configureClient() = addInterceptor(TeldriveInterceptor(paths.host, ::openFile))
 
     override suspend fun getPopularMangaList(page: Int) = getSearchMangaList(page, "", FilterList())
 
@@ -138,7 +137,7 @@ class Teldrive(private val suffix: String, sourceId: Long) :
         fetchDetails: Boolean,
         fetchChapters: Boolean,
     ): SMangaUpdate {
-        val scoped = decodePath(manga.url, manga.memo[MEMO_INSTANCE]?.long?.toInt())
+        val scoped = paths.decode(manga.url, manga.memo[MEMO_INSTANCE]?.long?.toInt())
         val source = share(scoped.instance)
         val files = source.list(scoped.path)
         val chapterFiles = files.filter { it.isChapter }
@@ -157,7 +156,7 @@ class Teldrive(private val suffix: String, sourceId: Long) :
         chapterFiles: List<RemoteFile>,
     ): SManga {
         manga.memo = buildJsonObject { put(MEMO_INSTANCE, instance) }
-        manga.thumbnailUrl = coverUrl(instance, path)
+        manga.thumbnailUrl = paths.cover(instance, path)
         if (files.any { !it.isDirectory && it.name == ComicInfo.FILE_NAME }) {
             ComicInfo.parse(source.read("$path/${ComicInfo.FILE_NAME}")).applyTo(manga)
             manga.title = displayTitle(instance, manga.title)
@@ -189,7 +188,7 @@ class Teldrive(private val suffix: String, sourceId: Long) :
             chapterFiles.sortedWith(compareByDescending(NATURAL_ORDER) { it.name }).map { file ->
                 async {
                     val path = "$mangaPath/${file.name}"
-                    val scopedPath = encodePath(instance, path)
+                    val scopedPath = paths.encode(instance, path)
                     val previous = knownByUrl[scopedPath]
                     SChapter.create().apply {
                         url = scopedPath
@@ -243,7 +242,7 @@ class Teldrive(private val suffix: String, sourceId: Long) :
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> {
-        val scoped = decodePath(chapter.url, chapter.memo[MEMO_INSTANCE]?.long?.toInt())
+        val scoped = paths.decode(chapter.url, chapter.memo[MEMO_INSTANCE]?.long?.toInt())
         val instance = scoped.instance
         val source = share(instance)
         val path = scoped.path
@@ -251,27 +250,27 @@ class Teldrive(private val suffix: String, sourceId: Long) :
             Format.ZIP -> source.zipDirectory(path).entries
                 .filter { it.name.isImage() && !it.name.isJunk() }
                 .sortedWith(compareBy(NATURAL_ORDER) { it.name })
-                .mapIndexed { index, entry -> Page(index, imageUrl = entryUrl(instance, path, entry)) }
+                .mapIndexed { index, entry -> Page(index, imageUrl = paths.entry(instance, path, entry)) }
 
             Format.EPUB -> Epub.open(source, path)?.images().orEmpty()
-                .mapIndexed { index, entry -> Page(index, imageUrl = entryUrl(instance, path, entry)) }
+                .mapIndexed { index, entry -> Page(index, imageUrl = paths.entry(instance, path, entry)) }
 
             Format.UNSUPPORTED -> throw Exception("Only CBZ/ZIP, EPUB and folders of images can be read; convert ${path.substringAfterLast('.')} archives to CBZ")
 
             Format.FOLDER -> source.list(path)
                 .filter { !it.isDirectory && it.name.isImage() && !it.name.isHidden() }
                 .sortedWith(compareBy(NATURAL_ORDER) { it.name })
-                .mapIndexed { index, file -> Page(index, imageUrl = fileUrl(instance, "$path/${file.name}")) }
+                .mapIndexed { index, file -> Page(index, imageUrl = paths.file(instance, "$path/${file.name}")) }
         }
     }
 
     override fun getMangaUrl(manga: SManga): String {
-        val scoped = decodePath(manga.url, manga.memo[MEMO_INSTANCE]?.long?.toInt())
+        val scoped = paths.decode(manga.url, manga.memo[MEMO_INSTANCE]?.long?.toInt())
         return share(scoped.instance).url(scoped.path)
     }
 
     override fun getChapterUrl(chapter: SChapter): String {
-        val scoped = decodePath(chapter.url, chapter.memo[MEMO_INSTANCE]?.long?.toInt())
+        val scoped = paths.decode(chapter.url, chapter.memo[MEMO_INSTANCE]?.long?.toInt())
         return share(scoped.instance).url(scoped.path)
     }
 
@@ -281,46 +280,13 @@ class Teldrive(private val suffix: String, sourceId: Long) :
         share(instance).list("").filter { it.isDirectory && !it.name.isHidden() }
 
     private fun RemoteFile.toSManga(instance: Int) = SManga.create().apply {
-        url = encodePath(instance, name)
+        url = paths.encode(instance, name)
         title = displayTitle(instance, name)
-        thumbnailUrl = coverUrl(instance, name)
+        thumbnailUrl = paths.cover(instance, name)
         memo = buildJsonObject { put(MEMO_INSTANCE, instance) }
     }
 
     private fun displayTitle(instance: Int, title: String): String = title
-
-    private fun encodePath(instance: Int, path: String) = if (instance == 1) path else "i$instance|$path"
-
-    private fun decodePath(value: String, fallbackInstance: Int? = null): ScopedPath {
-        val prefix = value.substringBefore('|')
-        val index = if (value.contains('|') && prefix.startsWith('i')) prefix.drop(1).toIntOrNull() else null
-        return if (index != null && index in 2..MAX_INSTANCES) {
-            ScopedPath(index, value.substringAfter('|'))
-        } else {
-            ScopedPath(fallbackInstance ?: 1, value)
-        }
-    }
-
-    private fun localUrl(kind: String, instance: Int) = HttpUrl.Builder()
-        .scheme("https")
-        .host(host)
-        .addPathSegment(kind)
-        .addQueryParameter("instance", instance.toString())
-
-    private fun coverUrl(instance: Int, series: String) =
-        localUrl(TeldriveInterceptor.KIND_COVER, instance).addQueryParameter("path", series).build().toString()
-
-    private fun fileUrl(instance: Int, path: String) =
-        localUrl(TeldriveInterceptor.KIND_FILE, instance).addQueryParameter("path", path).build().toString()
-
-    private fun entryUrl(instance: Int, path: String, entry: Entry) = localUrl(TeldriveInterceptor.KIND_ENTRY, instance)
-        .addQueryParameter("path", path)
-        .addQueryParameter("name", entry.name)
-        .addQueryParameter("method", entry.method.toString())
-        .addQueryParameter("size", entry.compressedSize.toString())
-        .addQueryParameter("offset", entry.localHeaderOffset.toString())
-        .addQueryParameter("allowance", entry.localHeaderAllowance.toString())
-        .build().toString()
 
     private suspend fun openFile(url: HttpUrl, instance: Int): Pair<String, BufferedSource>? {
         val source = share(instance)
@@ -365,7 +331,7 @@ class Teldrive(private val suffix: String, sourceId: Long) :
             return image.name to source.readZipEntry(chapter, image).buffer()
         }
         val chapterModel = SChapter.create().apply {
-            url = encodePath(instance, chapter)
+            url = paths.encode(instance, chapter)
             memo = buildJsonObject { put(MEMO_INSTANCE, instance) }
         }
         val page = getPageList(chapterModel).firstOrNull() ?: return null
@@ -422,7 +388,6 @@ class Teldrive(private val suffix: String, sourceId: Long) :
         private fun legacyRootIdKey(index: Int) = "teldrive_instance_${index}_root_id"
         private fun legacyRootNameKey(index: Int) = "teldrive_instance_${index}_root_name"
 
-        private const val HOST_SUFFIX = ".teldrive.invalid"
 
         private const val MEMO_INSTANCE = "instance"
         private const val MEMO_SIZE = "size"
