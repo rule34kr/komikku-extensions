@@ -29,7 +29,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -39,12 +38,7 @@ import kotlinx.serialization.json.put
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import okhttp3.Interceptor
 import okhttp3.OkHttpClient
-import okhttp3.Protocol
-import okhttp3.Response
-import okhttp3.ResponseBody.Companion.asResponseBody
-import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.BufferedSource
 import okio.buffer
 import java.io.EOFException
@@ -120,7 +114,7 @@ class Teldrive(private val suffix: String, sourceId: Long) :
 
     private val host get() = "s$id$HOST_SUFFIX"
 
-    override fun OkHttpClient.Builder.configureClient() = addInterceptor(::intercept)
+    override fun OkHttpClient.Builder.configureClient() = addInterceptor(TeldriveInterceptor(host, ::openFile))
 
     override suspend fun getPopularMangaList(page: Int) = getSearchMangaList(page, "", FilterList())
 
@@ -322,12 +316,12 @@ class Teldrive(private val suffix: String, sourceId: Long) :
         .addQueryParameter("instance", instance.toString())
 
     private fun coverUrl(instance: Int, series: String) =
-        localUrl(KIND_COVER, instance).addQueryParameter("path", series).build().toString()
+        localUrl(TeldriveInterceptor.KIND_COVER, instance).addQueryParameter("path", series).build().toString()
 
     private fun fileUrl(instance: Int, path: String) =
-        localUrl(KIND_FILE, instance).addQueryParameter("path", path).build().toString()
+        localUrl(TeldriveInterceptor.KIND_FILE, instance).addQueryParameter("path", path).build().toString()
 
-    private fun entryUrl(instance: Int, path: String, entry: Entry) = localUrl(KIND_ENTRY, instance)
+    private fun entryUrl(instance: Int, path: String, entry: Entry) = localUrl(TeldriveInterceptor.KIND_ENTRY, instance)
         .addQueryParameter("path", path)
         .addQueryParameter("name", entry.name)
         .addQueryParameter("method", entry.method.toString())
@@ -336,31 +330,12 @@ class Teldrive(private val suffix: String, sourceId: Long) :
         .addQueryParameter("allowance", entry.localHeaderAllowance.toString())
         .build().toString()
 
-    private fun intercept(chain: Interceptor.Chain): Response {
-        val request = chain.request()
-        val url = request.url
-        if (url.host != host) return chain.proceed(request)
-
-        val instance = url.queryParameter("instance")?.toIntOrNull() ?: 1
-        val image = try {
-            runBlocking { open(url, instance) }
-        } catch (e: IOException) {
-            throw e
-        } catch (e: Exception) {
-            throw IOException(e.message, e)
-        }
-        val response = Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
-        if (image == null) return response.code(404).message("Not Found").body("".toResponseBody()).build()
-        val (name, source) = image
-        return response.code(200).message("OK").body(source.asResponseBody(name.mimeType())).build()
-    }
-
-    private suspend fun open(url: HttpUrl, instance: Int): Pair<String, BufferedSource>? {
+    private suspend fun openFile(url: HttpUrl, instance: Int): Pair<String, BufferedSource>? {
         val source = share(instance)
         val path = url.queryParameter("path")!!
         return when (url.pathSegments.first()) {
-            KIND_FILE -> path.substringAfterLast('/') to source.read(path)
-            KIND_ENTRY -> {
+            TeldriveInterceptor.KIND_FILE -> path.substringAfterLast('/') to source.read(path)
+            TeldriveInterceptor.KIND_ENTRY -> {
                 val name = url.queryParameter("name")!!
                 val entry = Entry(
                     name = name,
@@ -378,7 +353,7 @@ class Teldrive(private val suffix: String, sourceId: Long) :
                 }
                 name to content.buffer()
             }
-            KIND_COVER -> cover(instance, path)
+            TeldriveInterceptor.KIND_COVER -> cover(instance, path)
             else -> null
         }
     }
@@ -567,9 +542,6 @@ class Teldrive(private val suffix: String, sourceId: Long) :
         private fun legacyRootNameKey(index: Int) = "teldrive_instance_${index}_root_name"
 
         private const val HOST_SUFFIX = ".teldrive.invalid"
-        private const val KIND_FILE = "file"
-        private const val KIND_ENTRY = "entry"
-        private const val KIND_COVER = "cover"
 
         private const val MEMO_INSTANCE = "instance"
         private const val MEMO_SIZE = "size"
